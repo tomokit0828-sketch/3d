@@ -1,0 +1,75 @@
+{
+ "rest": {
+  "outside_vertices": 38,
+  "worst_mm": 2.1,
+  "parts": {
+   "lRingPhalanx2": 38
+  }
+ },
+ "seiza": {
+  "outside_vertices": 38,
+  "worst_mm": 2.1,
+  "parts": {
+   "lRingPhalanx2": 38
+  }
+ },
+ "highKick": {
+  "outside_vertices": 38,
+  "worst_mm": 2.1,
+  "parts": {
+   "lRingPhalanx2": 38
+  }
+ },
+ "handSplit": {
+  "outside_vertices": 38,
+  "worst_mm": 2.1,
+  "parts": {
+   "lRingPhalanx2": 38
+  }
+ },
+ "sideBend": {
+  "outside_vertices": 38,
+  "worst_mm": 2.1,
+  "parts": {
+   "lRingPhalanx2": 38
+  }
+ },
+ "crawlKneel": {
+  "outside_vertices": 39,
+  "worst_mm": 2.1,
+  "parts": {
+   "lRingPhalanx2": 38,
+   "Rib_5_l": 1
+  }
+ },
+ "lunge": {
+  "outside_vertices": 18,
+  "worst_mm": 1.9,
+  "parts": {
+   "Ilium_l": 14,
+   "lFemoralNeck": 3,
+   "lFemur": 1
+  }
+ },
+ "tuckLeap": {
+  "outside_vertices": 38,
+  "worst_mm": 2.1,
+  "parts": {
+   "lRingPhalanx2": 38
+  }
+ },
+ "tpose": {
+  "outside_vertices": 38,
+  "worst_mm": 2.1,
+  "parts": {
+   "lRingPhalanx2": 38
+  }
+ },
+ "sfKneelCannon": {
+  "outside_vertices": 38,
+  "worst_mm": 2.1,
+  "parts": {
+   "lRingPhalanx2": 38
+  }
+ }
+}

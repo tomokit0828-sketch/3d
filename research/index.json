@@ -1,0 +1,52 @@
+{
+ "PMC12358864": {
+  "file": "papers/PMC12358864.txt",
+  "chars": 52931,
+  "full": true
+ },
+ "PMC13759346": {
+  "file": "papers/PMC13759346.txt",
+  "chars": 60399,
+  "full": true
+ },
+ "doi:10.1152/jn.2001.86.6.2896": {
+  "file": "papers/doi_10.1152_jn.2001.86.6.2896.txt",
+  "chars": 2106,
+  "full": false
+ },
+ "arXiv:2511.07418": {
+  "file": "papers/arXiv_2511.07418.txt",
+  "chars": 57329,
+  "full": true
+ },
+ "PMC10011402": {
+  "file": "papers/PMC10011402.txt",
+  "chars": 32819,
+  "full": true
+ },
+ "doi:10.1080/13506285.2023.2213904": {
+  "file": "papers/doi_10.1080_13506285.2023.2213904.txt",
+  "chars": 1323,
+  "full": false
+ },
+ "doi:10.5281/zenodo.25206871": {
+  "file": "papers/doi_10.5281_zenodo.25206871.txt",
+  "chars": 1441,
+  "full": false
+ },
+ "doi:10.1016/j.hansur.2021.12.010": {
+  "file": "papers/doi_10.1016_j.hansur.2021.12.010.txt",
+  "chars": 1252,
+  "full": false
+ },
+ "arXiv:2208.12250": {
+  "file": "papers/arXiv_2208.12250.txt",
+  "chars": 86529,
+  "full": true
+ },
+ "doi:10.1145/3592117": {
+  "file": "papers/doi_10.1145_3592117.txt",
+  "chars": 194645,
+  "full": true
+ }
+}

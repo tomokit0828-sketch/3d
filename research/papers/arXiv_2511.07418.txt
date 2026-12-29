@@ -1,0 +1,923 @@
+                                                                          L IGHTNING G RASP
+                                            H IGH P ERFORMANCE P ROCEDURAL G RASP S YNTHESIS
+                                                          WITH C ONTACT F IELDS
+
+                                                                          Zhao-Heng Yin and Pieter Abbeel
+
+                                                                                    UC Berkeley EECS
+arXiv:2511.07418v1 [cs.RO] 10 Nov 2025
+
+
+
+
+                                                                                             Abstract
+
+                                                  Despite years of research, real-time diverse grasp synthesis for dexterous hands remains an un-
+                                              solved core challenge in robotics and computer graphics. We present Lightning Grasp, a novel high-
+                                              performance procedural grasp synthesis algorithm that achieves orders-of-magnitude speedups over
+                                              state-of-the-art approaches, while enabling unsupervised grasp generation for irregular, tool-like ob-
+                                              jects. The method avoids many limitations of prior approaches, such as the need for carefully tuned
+                                              energy functions and sensitive initialization. This breakthrough is driven by a key insight: decoupling
+                                              complex geometric computation from the search process via a simple, efficient data structure - the
+                                              Contact Field. This abstraction collapses the problem complexity, enabling a procedural search at un-
+                                              precedented speeds. We open-source our system to propel further innovation in robotic manipulation.
+
+
+
+
+                                         Metric (on 1 A100)          DexGraspNet [19] SpringGrasp [6]            BODex [5]       Lightning Grasp (Ours)
+                                         Diverse Contact                      ✓              ✗ (Fingertip)      ✗ (Fingertip)                ✓
+                                         Effective Sample/sec (↑)            <3                   <3                30-50                300-1000
+                                         Forward Time (sec) (↓)           1800-2000              10-40             100-120                  2-5
+
+                                         Figure 1: Lightning Grasp is a high-performance procedural (analytical) grasp synthesis algorithm.
+                                         Compared to the other state-of-the-art analytical methods, it runs several orders of magnitude faster,
+                                         produces a greater diversity of grasps, adapts to complex objects and high-DOF hands, and eliminates
+                                         the need for the manual energy function tuning or template design. As shown in the figure, Lightning
+                                         Grasp robustly handles highly irregular shapes with flexible, adaptable grasp poses within seconds.
+                                         Code is available at https://github.com/zhaohengyin/lightning-grasp
+                                                                                             .
+
+                                                                                                1
+                                Little
+                                Finger                           Contacts
+         Thumb
+         Domain                 Domain
+
+
+
+
+Figure 2: The Idea. Lightning Grasp follows three steps to grasp an object. (Left) We first identify the
+contact domains of each finger on the object surface, where each domain represents the feasible region
+a finger can reach. (Middle) We then search for an optimal set of contact points within these domains.
+(Right) Finally, the grasp is realized by positioning the fingers at the computed contact points.
+
+
+1    Introduction
+It is late 2025, three years after the surge of generative AI and two decades after GraspIt! [16], yet a
+fast and effective procedural (analytical) grasp synthesis algorithm remains elusive. Procedural grasp
+synthesis algorithms serve as crucial data engines for developing data-driven grasping and manipu-
+lation policies [2, 11, 20, 12, 22, 21], in addition to their direct applications in robotics. However, as
+illustrated in Figure 1, recent methods [13, 19, 6, 22, 5, 15, 4] remain either slow or limited in various
+aspects, and none are capable of real-time, diverse grasp synthesis. In Dexterity Gen [21], we developed
+a CPU-based (mostly) grasp search algorithm for Anygrasp-to-anygrasp training. It “worked”, but also
+needed a huge CPU cluster for parallel computing and many heuristics. To alleviate the challenges oth-
+ers might face in dexterous grasping and manipulation, and to question the dominance of parallel-jaw
+grippers, we set out to develop a more efficient method.
+
+We present Lightning Grasp, a novel algorithm for high-performance dexterous grasp synthesis for
+diverse hands and objects. On an A100 GPU, a single forward pass of Lightning Grasp generates be-
+tween 1,000 and 10,000 diverse, valid grasps (depending on object complexity) within 2–5 seconds,
+achieving orders-of-magnitude speedups over prior methods. This efficiency also generalizes to legacy
+GPUs such as the TITAN X, where the method attains real-time inference performance. A performance-
+optimized mode, which reduces diversity and batch size, further cuts the forward pass by half. Be-
+yond raw speed, Lightning Grasp eliminates key human bottlenecks: it requires no manually designed
+hand-initialization templates and is free from the sensitive objective-weight tuning endemic to existing
+methods.
+
+The performance breakthrough of Lightning Grasp is rooted in a key observation: traditional grasp
+synthesis confounds two fundamentally different types of computing: geometric computation and
+search/optimization. This entanglement creates a major performance bottleneck, as the optimization
+procedure is constantly slowed by intensive geometric computations. To overcome this, we introduce a
+decoupled architecture. Our central innovation is the contact field, a simple but powerful data structure
+that can detect and represent all feasible contact regions on an object efficiently. By providing a clear
+interface between geometry and optimization, the contact field enables rapid, high-quality contact opti-
+mization and grasp synthesis without the overhead of complex geometric computations. The following
+sections will guide you through the technical details of this approach, showcase its performance on
+diverse objects and hand models, and explore the new research avenues it opens.
+
+2    Overview
+How can we grasp an object above or around our palm? Just three steps (Figure 2): (Left) identify
+feasible contact regions, (Middle) select points for a stable grasp, and (Right) execute the grasp with
+fingers.
+
+
+
+                                                    2
+Lightning Grasp implements this simple three-stage approach. First, we introduce a contact field to
+reduce contact domain detection to a collision detection problem. Next, a block-wise zeroth-order opti-
+mization identifies stable contact points within these domains, which are finally achieved via iterative
+kinematic optimization. While conceptually straightforward, the method’s performance hinges on crit-
+ical low-level designs. We will first cover the necessary preliminaries (Section 3), then delve into the
+contact field (Section 4), and finally present the end-to-end pipeline (Section 5).
+
+
+3     Preliminaries
+
+3.1   Notations
+
+In this paper, a mesh M is a 3-dimensional submanifold of R3 . ∂M is its boundary, a 2-dimensional
+manifold embedded in R3 . normal( p, M ) is the set of outer normal vectors of M at p.
+We define a hand (or any kinematic object) as H = ( H M , C , F ). Here, H M ≜ { Mi }in=1 is a collection
+of hand link meshes, C is the joint configuration space, and F denotes the forward kinematics func-
+tion, which can produce the pose of any coordinate frame rigidly attached to Mi under a given joint
+configuration q ∈ C .
+
+
+3.2   Grasp
+
+Given an object model mesh O and a hand model H, a grasp is defined as a tuple ( P, q), where P
+is the object’s pose in the hand’s frame, and q ∈ C is the hand’s configuration (i.e., joint positions).
+Furthermore, for a grasp to be valid, it should satisfy the following criteria.
+
+1. No Penetrations There should be no hand-object penetrations. Formally, let H M (q) be the hand
+mesh according to configuration q (computed with forward kinematics FK), we require that the contact
+set (or manifold) C ( P, q) = H M (q) ∩ T (O; P) ⊂ ∂H M (q) ∪ ∂T (O; P) ⊂ R3 . Here, T (O, P) = { Px | x ∈ O}
+denotes the object mesh under transform P. The condition states that two meshes intersect at their
+boundaries. In practice, however, we usually allow a small penetration margin around 2mm.
+
+2. Grasp Stability The grasp should fulfill certain grasp stability conditions. There are many kinds
+of grasp stability metrics such as form and force closures. However, the closure condition is somewhat
+too strong and many human grasps (e.g. two finger pinch grasp) do not satisfy these closure condi-
+tions either. Therefore, in this paper, we use the following self-balancing ϵ-wrench setup from recent
+works [11, 7, 21], but our approach extends to other metrics as well. Specifically, we require that there
+exists a contact point subset C = { p1 , p2 , ..., pk } ⊂ C ( P, q) and the associated normals {n1 , n2 , ..., nk }
+such that the solution to the following optimization problem is smaller than ϵ:
+
+Frictionless Self-balancing Wrench Optimization (FSWO) ({ pi , ni }, λ)
+
+                                                n            2         n                 2
+                                minimize
+                                     α
+                                               ∑ αi ni           +λ   ∑ αi ( pi × ni )
+                                               i =1                   i =1
+                                                                                                                (1)
+                                subject to   ∃ j, α j = 1,
+                                             αi ≥ 0,     ∀i = 1, . . . , n
+
+
+In the objective function above, the first term corresponds to the resultant force, and the second term
+corresponds to the resultant momentum. The condition states that there is a non-degenerating (since
+α j = 1) combination of finger forces α that can achieve a small enough resultant force and momen-
+tum. Note that the resultant momentum is dependent on the selection of the reference point in general.
+However, if the resultant force is equal to zero (our case), it does not depend on the reference point.
+
+One may also be interested in considering friction with coefficient µ ≥ 0. We simply need to plug in
+friction terms into the objective:
+
+
+                                                             3
+      Link
+
+
+
+
+                                                                                                                     n
+                                          Contact                                                   Contact
+         Joint                            Field                                    Object           Domain
+
+
+Figure 3: Contact Field and Its Interaction with Objects. A contact field is a collection of vectors in
+R3 × S2 (black arrows). This represents the potential contacts a hand can afford in space. Intersecting it
+with an object, we extract the contact domain on the object surface.
+
+General Self-balancing Wrench Optimization (GSWO) ({ pi , ni , xi , yi }, λ, µ)
+                                    n                              2         n                                   2
+
+                                   ∑ αi ni + β i xi + β i yi                ∑ pi × ( αi ni + β i xi + β i yi )
+                                                 (x)         (y)                              (x)        (y)
+             minimize                                                  +λ
+                 α,β( x) ,β(y)     i =1                                     i =1
+             subject to          ∃ j, α j = 1,                                                                           (2)
+                                 αi ≥ 0,     ∀i = 1, . . . , n
+                                     (x)        (y)
+                                 ( β i )2 + ( β i )2 ≤ µ2 α2i .
+xi and yi from an orthonormal basis of the tangent plane at ( pi , ni ). Each β corresponds to the strength
+of friction. Obviously, the optimum of GSWO is a lower bound of FSWO. Both problems can be decom-
+posed into n convex subproblems, which are efficiently solvable with projected gradient descent.
+
+
+3.3    Hardness of Grasp Synthesis
+
+Grasp synthesis is inherently challenging due to the high-dimensional search space. Nonetheless, it is
+useful to examine the key bottleneck in this problem. The main difficulty arises from the geometric con-
+straint requiring exact contact between two complex meshes, compounded by the additional stability
+requirement for the contact points. Recent approaches typically model the no-penetration condition as
+a differentiable energy function E pen and use an attraction energy Eattract to pull the hand toward the
+object surface. When carefully tuned, these terms create a delicate balance that positions the fingers
+precisely on the object. However, computing and optimizing these energies is computationally expen-
+sive due to mesh complexity, and the approach is highly sensitive to hyperparameters because the two
+energies counteract each other. As discussed earlier, the geometric constraint should be decoupled from
+the optimization process. To address this, we introduce the contact field in the next section.
+
+
+4     Contact Field
+Contact field is the core data structure that allows us to simplify the grasp synthesis problem. We refer
+readers to Figure 3 for an intuitive illustration before the following formal definitions.
+
+
+4.1    Definitions
+
+A contact field characterizes spatial contacts that a hand can potentially generate. This is represented
+as a 6D geometry object, encoding both position and normal. We first define point-based contact field
+as follows.
+Definition 4.1 (Contact Field (Point)). For a point p ∈ ∂Mi with its associated normal n ∈ normal( p, Mi ),
+its contact field in a given frame B is defined as
+                                     CFB (i, p, n) = {FK(( p, n); i, q)|q ∈ C} ⊂ R3 × S2 .                               (3)
+
+
+                                                                   4
+   Patch
+                                                                                                              AABB
+
+                                  Sweep                                            Build
+
+
+
+
+                        Contact
+                        Vector
+
+  Mesh (Fingertip)                    Contact Field (Sampled)                          Contact Field BVH
+
+
+Figure 4: BVH Representation of Contact Field. (Left) We first decompose the hand link meshes into
+many small contact patches. (Middle) For each contact patch, we generate its contact fields by sampling
+joint configurations randomly and gathering corresponding contact vectors. (Right) We build a BVH to
+represent the sampled contact field. Each leaf node contains several normal vectors in the leaf box.
+
+Here, C is the joint configuration space. FK(( p, n); i, q) computes the transformed p and n in frame B under joint
+configuration q, and this function is naturally induced by F . Each FK(( p, n); i, q) refers to a contact vector, and
+CFB (i, p, n) is a collection of contact vectors. We also omit B and use notation CF (i, p, n) when B is the base
+frame of hand H.
+
+The contact field of a hand is a collection of point-based contact fields defined above.
+Definition 4.2 (Contact Field (Hand)). Given a hand H, its contact field is defined as:
+                                                                           CF (i, p, n) ⊂ R3 × S2 ,
+                                                       [
+                           CF ( H ) =                                                                                (4)
+                                          (i,p)∈∂ Ĥ M ,n∈normal( p,Mi )
+
+where ∂ Ĥ M ≜ ∪ Mi ∈ HM {(i, p)| p ∈ ∂Mi } is the indexed collection of all the boundaries of link meshes.
+
+Finally, we introduce the following contact surface representation for an object mesh M.
+Definition 4.3 (Contact Surface Representation). Given a mesh M, its contact surface representation is de-
+fined as
+                      S( M ) = {( p, −n)| p ∈ ∂M, n ∈ normal( p, M )} ⊂ R3 × S2 .                      (5)
+
+4.2    Contact Interaction
+
+With the definitions above, the potential contact interaction between an object mesh O and the hand’s
+contact field can be easily defined as CF ( H ) ∩ S(O) ⊂ R3 × S2 which we call contact domain. The contact
+domain encodes the tractable contact points on the object mesh surface. Extracting the first 3 cartesian
+dimensions will give us a tractable contact region on ∂O. Through the lens of the contact field, we can
+also understand why a soft, deformable human hand is so powerful: it can flexibly deform to provide
+diverse S2 configurations at each contact location, resulting in a much larger intersection CF ( H ) and
+CF ( H ) ∩ S(O).
+
+Clearly, this is a high-dimensional set intersection problem. The challenge is how to compute and use
+this interaction efficiently. We discuss an approximation to the contact field and contact domain in the
+next section.
+
+
+4.3    Implementation
+
+Similar to prior work on other 3D data structures, we first generate an approximation of CF ( H ) using
+sampling. We randomly sample joint configuration q ∈ C and combine all the contact vectors under q.
+Then, to compute CF ( H ) ∩ S(O), a naive approach is to treat these spatial vectors as truncated rays and
+use them to hit the object surfaces and return the successful ones. However, this would result in too
+many unnecessary ray queries that do not fit into the GPU memory. This requires the opposite: using
+the object as query and organizing our contact field into an efficient data structure.
+
+
+                                                                5
+Contact Field BVH We organize the sampled contact field with a Bounding Volume Hierarchy (BVH).
+An illustration is shown in Figure 4. We split the space into several small boxes with each containing
+several contact normal vectors, and all the boxes are organized with a BVH. The construction process is
+summarized in Algorithm 1.
+
+Algorithm 1 BVH Construction of Contact Field
+Require: n sampled contact vectors X ⊂ R3 × S2 . w is box width.
+ 1: Boxes { bi = (li , hi , Si = [])} ← GenerateBoxCover(X [:, : 3], w);                     // Grid cover.
+ 2: T ← LBVH({ bi });                                                      // Use LBVH [10] construction.
+ 3: for all i ∈ {1, . . . , len( X )} do in parallel
+ 4:     Ii = BVHQuery(Xi .p, T);                                  // Return the indexes of all the hit boxes.
+ 5:     for all j ∈ Ii do
+ 6:         S j .append(Xi .n);                         // Put contact vectors into corresponding boxes.
+ 7:     end for
+ 8: end for
+ 9: (Optional) Build BVH for each Si (i.e. BLAS).
+10: return T.
+
+
+
+Object Contact Query To compute an approximation of CF (h) ∩ S(O), we can randomly sample
+( p, −n) from S(O) and perform a collision check with the constructed BVH. During traversal in in-
+ternal nodes, we use the cartesian position part p. As we reach a leaf node corresponding to box bi ,
+we check whether −n aligns with one of the hand normal vectors in Si within some threshold (i.e.,
+∃ x ∈ Si , − x T n ≥ θhit ). The normal vector set Si on the leaf node can be organized with another BVH (i.e.
+BLAS). However, as we find |Si | typically small (for instance, using 256 vectors to approximate S2 gives
+each vector a cone half-angle of about 7◦ ), a simple brute-force dot-product check on GPU is already
+efficient.
+
+
+4.4   Fine-grained Contact Field
+
+We have illustrated an approach to compute the approximation of the entire contact field. However, this
+would result in a problem in later application: we do not know which point on which finger contributes
+to a specific feasible contact. This will be very inconvenient for kinematics optimization as we will need
+to assign a specific point on some finger to realize that contact.
+
+Therefore, we propose to use a fine-grained, decomposed contact field. We break down the whole
+hand surface into m patches, and compute the contact field for each patch. This corresponds to break
+∂ Ĥ M into several disjoint subsets (∂ Ĥ M )i . Then during query, we query these m BVH separately and
+combine their result with tree index and box index. The decomposition is based on a simple, stochastic
+surface cover procedure. We keep choosing points on hand surface and use them to construct patch
+randomly until the whole surface is covered by patches. We understand that this covering procedure is
+suboptimal and does not yield the minimal number of patches. An optimal polynomial-time algorithm
+is left as an exercise for the reader.
+
+
+Memory Consumption A potential concern is about the spatial complexity of this approach. Here,
+we show its feasibility with an estimate. Assume that the box width is 1cm. Given that the moving
+range of each finger is typically bounded by a 30cm ×10cm × 10cm region, we need at most 3000 boxes
+for a contact field of 1cm3 resolution. If a box holds 256 vectors, then all the vectors at the leaf node uses
+at most 3000 × 256 × 16B ≈ 12MB data (most of the boxes will contain no more than 50 vectors). For the
+bounding box and BVH metadata, we will need around 6000 nodes in total (our BVH is a binary tree)
+and each node contains an AABB bounding box (32B) and the topology data (16B). These will consume
+6000 × 48B ≈ 0.3MB. In total, we will need around 12MB at most for each BVH. Therefore, even 100
+contact fields will consume at most 1.2GB memory. The 3D normal vectors represented as float4 in leaf
+nodes can be further compressed to an 2 byte integer index (8x memory reduction), since they share
+common values on a compact unit sphere.
+
+
+
+                                                      6
+Hand
+Model
+
+
+           Contact Field   Contact
+           Construction     Field
+
+
+
+
+                                           Contact
+Object                       Object                          Contact        Kinematics     Postprocess
+            Preprocess                     Domain                                                        Grasp
+Model                      Placement                       Optimization     Optimization     (Filter)
+                                          Detection
+
+
+
+                                                          (Optional) Loop
+
+
+Figure 5: System Diagram. Our algorithm takes in hand model (kinematics structure and mesh) and
+object model (mesh) as input, and produces grasps. Our algorithm searches for object pose, contact
+point, and finger configurations sequentially. The output of each stage can be cached and reused for
+future forward search passes.
+
+
+5       Lightning Grasp Pipeline
+Having established this powerful tool, we now present the full pipeline. We refer readers to Figure 5
+for an overview. Our method takes in hand model (mesh and URDF) and object model (mesh) as input
+and outputs valid grasps. In this work, we implement all the components on NVIDIA GPUs, employing
+PyTorch [17] where possible (e.g. kinematics) and writing custom CUDA kernels with C++ by ourselves
+when necessary (e.g. collectives, BVH, and mesh-related operations).
+
+
+5.1      Object Preprocessing
+
+We find it crucial to preprocess the object surface to reduce potential penetrations. For example, select-
+ing contact points in highly-concave regions (e.g. unreachable holes) of the object surface significantly
+increases the risk of interpenetration. Therefore, we run a preprocessing procedure to remove the con-
+cave points from our object representation. We check whether placing a small box at an object point
+will lead to significant penetration. If so, we remove this object point from the candidates.
+
+
+5.2      Object Placement
+
+In the grasp search, we first generate the object pose. This decision is based on a simple observation:
+for most objects, as long as they are positioned somewhere above the palm, there is always a way to
+grasp them. In other words, our first expansion as object placement is very unlikely to fail. Conversely,
+searching for finger poses first makes it difficult to find a valid object pose, as the object often collides
+with the pre-placed fingers. We employ two main object placement strategies: an exhaustive, unsuper-
+vised method and an intuition-driven approach. These strategies yield distinct outcomes, making them
+suitable for complementary applications.
+
+Exhaustive Placement We randomly choose a point in the contact field and align a randomly sampled
+object surface point with it. This strategy can produce very rare grasps, and we can use it to generate
+corner training/test cases. The trade-off is a potential loss in throughput, as some placements are too
+aggressive to be grasped reliably.
+
+
+Canonical Placement A more efficient approach is to specify a canonical object placement region, for
+instance, a box region above the palm specified. This approach trades the ability to generate rare grasp
+poses for significantly higher throughput with large aspect-ratio objects compared to the exhaustive
+method.
+
+During object placement, we must also identify poses that establish contact with static links (e.g.,
+
+
+                                                      7
+            Dependency Groups                        Merged Contact Domains                     Contact Point Optimization
+                                Thumb
+Decided
+Link
+                                Index                              M
+                                                      R                                  0. Init             1.T
+                                                              Object           I
+                                Middle
+  Joint                                                           T
+                                Ring
+                                                                                         2. I                3.M
+
+
+Figure 6: Contact Domain Generation and Contact Point Optimization. (Left) Dependency groups
+are connected components in the kinematics tree when we exclude the fixed/static links. (Middle)
+We compute a merged contact domain for each dependency group. (Right) We sample contact points
+in some of the merge contact domains (Step 0) and perform iterative updates through zeroth-order
+optimization (Step 1-3).
+
+
+the palm) to enable grasps like the power grasp. To do this, we initially place the object randomly
+against the static link surfaces with some probability. We then filter these placements, rejecting any that
+cause penetration and advancing only the successful ones—along with their corresponding contact vec-
+tors—to the subsequent finger pose generation stage.
+
+
+5.3       Contact Domain Generation
+
+After we fix the object, we can employ the procedure in Section 4 to extract contact domains correspond-
+ing to each contact patch. To generate a grasp making k object contacts, we collect k contact domains
+from the results. A fundamental requirement is that these contact domains are independent, implying
+they originate from different fingers. This is because a single finger cannot kinematically realize two
+independent target contacts simultaneously in most cases. To generate k independent contact domains,
+we first decide the dependency groups among the contact fields and merge the domains belonging to
+the same group. The dependency groups are determined by identifying the connected components of
+the kinematic tree after excluding all the static/fixed links. We randomly select k contact domains from
+them and proceed to the contact point optimization.
+
+The inability to form multiple contacts on a single finger in a forward search step is an inherent con-
+straint. To resolve this, an additional search phase is introduced to incorporate supplementary contact
+points. We have already applied this idea earlier: the static link contact vectors can be interpreted as the
+product of a prior contact search. In practice, however, a single forward search often proves sufficient
+to generate a diverse spectrum of viable grasps.
+
+
+5.4       Contact Point Optimization
+
+We search for one contact point in each of the contact domain to maximize the overall grasp quality
+objective. The optimization process can be formally written as
+
+                                         minimize         J ( p1 , n1 , ..., pk , nk )
+                                            pi ,ni
+                                                                                                                             (6)
+                                         subject to       ( pi , ni ) ∈ Di .
+
+where J is some grasp objective such as FSWO, and Di is the contact domain. This leads to a bi-level
+optimization challenge as computing J requires another low-level optimization. A simple method to
+optimize this non-differentiable objective is blockwise zeroth-order optimization. We optimize for one
+( pi , ni ) at one time through random local search. This turns out to be highly efficient as each Di is
+essentially a 2D manifold (Figure 6). Due to this, the overall process can quickly converge within 1
+second. We show our algorithm in Algorithm 2.
+
+
+
+                                                             8
+Algorithm 2 Blockwise, Zeroth-Order Contact Point Optimization
+Require: Outer Iteration no , Inner Iteration nin , Contact Domains Di (i = 1, 2, ..., k).
+ 1: ( pi , ni ) ←Random(Di ).
+ 2: for it1 ← 1, 2, ..., no do
+ 3:       for it2 ← 1, 2, ..., k do
+ 4:            // Mutation Direction. [..] is batched operation.
+ 5:            x, y ← Tangent(ni ).                            //(returns an orthonormal basis of tangent plane).
+ 6:            [dx ], [dy] ← Normal(nin , σ2 ) × x, Normal(nin , σ2 ) ×y.
+ 7:            // Parallel Mutate
+ 8:            [ pi ]′ ← pi + [dx ] + [dy].
+ 9:            [ pi′ , ni′ ] ← Project( pi′ , Di ).
+10:            // Parallel Update
+11:            pi , ni ← argmin J (..., pi−1 , ni−1 , p, n, pi+1 , ni+1 , ...).
+                         ( p,n)∈[ pi′ ,ni′ ]
+12:    end for
+13: end for
+14: return ( p1 , n1 , ..., pk , nk ).
+
+
+
+A Free Lunch Our block-wise optimization procedure provides a computational ’free lunch’ for grasp
+metrics based on optimization such as FSWO and GSWO. Recall that these optimization-based metrics
+take contact points as input. Since the contact points are changing slowly in high-level optimization,
+contact force solutions (i.e. α in FSWO Objective 1) obtained from previous low-level optimizers provide
+a high-quality initial configuration for the new low-level FSWO/GSWO problem. In this way, we can
+dramatically reduce the number of inner iterations to compute J.
+
+
+5.5    Kinematics Optimization
+
+Having decided the object contact points, we can assign certain points on the finger surface to realize
+these contacts. As shown in Figure 7, we first retrieve the corresponding contact point on the hand
+surface through a reverse lookup. We identify active patch-based contact fields at each object contact
+point, randomly pick one of them, and retrieve the closest aligned vectors inside the hit leaf node in the
+corresponding BVH.
+
+Denote each retrieved contact point on hand as ( p̃i , ñi ). It has to realize ( pi , ni ), or minimizing the
+distance between pi and p̃i and the angle between ni and ñi . The common 6D pose IK method does
+not apply to this problem, as the orientation update is not well-defined. We address this issue by
+framing the objective as two Cartesian position matching subproblems: we match p̃i to pi and p̃i + βñi
+to pi + βni , where β is a small scalar to rescale the normal vector. At each step, we compute the joint
+update ∆q by optimizing the following damped least square (DLS) problem:
+                                                                                                      2
+                                                        J p ( p̃i ; q)                  pi − p̃i
+                     minimize ∑                                            ∆q −                             + λ∥∆q∥2 .   (7)
+                          ∆q           i
+                                                   J p ( p̃i + βñi ; q)          pi + βni − p̃i + βñi
+
+λ is damping factor. J p ( p̃i ; q) ∈ R3×dim C denotes the position Jacobian for the contact point p̃i , which
+can be computed given the common geometric Jacobian and theposition           of p̃i in its attached link frame.
+                                                                        Jp
+Let p̃i fixed to link l j , which has a geometric Jacobian J(l j ; q) =      ∈ R ×dim C . Here, J p and Jr are the
+                                                                                6
+                                                                        Jr
+linear and rotational components. Noticing the velocity relation v p̃i = vl j + ωl j × ( p̃i )l j where ( p̃i )l j is
+the position of p̃i in l j frame, we have
+
+                                                           J p ( p̃i ; q) = J p − [( p̃i )l j ]× Jr .                    (8)
+
+[]× is the matrix form of 3D cross product. We implement an inverse kinematics solver for multi-chain
+systems using PyTorch. Our solver also returns a binary mask to indicate unused joints. Their values
+will be decided later in another round of search.
+
+
+
+                                                                               9
+        Solution                                Merged Contact Domain M
+                    Re                                                                           Coarse
+                      tr
+                                   Patch 1         Patch 2          Patch 3        Patch 4       Hand Contact                  Object
+
+
+
+
+                        iev
+          M    -n
+                                     04                 16            -1                84
+
+
+
+
+                           e
+                                                                                                                     Project
+  R                                  08                 24            37                -1
+
+
+
+
+                           Point
+                    I                17
+                                                    Random Select
+                                                        35            14                -1
+          T                          42                 -1            25                56                           Finetuned
+                                     ...                ...           ...               ...     Finger               Hand Contact
+
+                                        rie
+                                           v                                    BVH Leaf ID                                         1
+
+
+
+                                           e
+                                     Ret
+          Leaf Data                        Vector Data                      Hand Contact
+                                                Match
+                                           -n
+
+                                                                              Patch 2
+                                                                                                                 Aligned
+
+
+
+          Patch 2 BVH                            Leaf 24               Parent Link of Patch 2                   IK                  2
+                           Hand Contact Retrieval                                                   Contact Finetuning
+
+Figure 7: Operations in Kinematics Optimization. (Left) We use a reverse lookup through intermediate
+results to retrieve corresponding desired contact point on the hand mesh. Then we call IK to solve hand
+configuration. (Right) The original contact point may not realize the desired contact well. After initial
+IK, we finetune the hand contact point through projection during kinematics optimization.
+
+
+Finetuning (Phase II) The procedure above (Phase I) can work perfectly when we have an extremely
+fine-grained contact field representation. However, when using a low-resolution approximation (i.e.,
+large bounding boxes and contact patches), we require some additional finetuning. At each finetune
+step, we project each pi onto the latest target link to obtain an improved contact point p̃i on the target
+finger, and then call the DLS updates to finetune q. This alternating update process is repeated for
+several iterations.
+
+5.6   Postprocessing
+
+In the final stage, we need to determine the joints whose values have not yet been fixed. For instance,
+if our grasp only involves thumb and index finger, we have to decide the position of middle finger and
+ring finger as well. In this open-sourced version, we assign random values to these joints and filter out
+those having hand-to-hand or hand-to-object collisions or not satisfying the grasp stability criterion.
+
+We implement two-phase collision detection with a AABB-based broad phase followed by different
+narrow phase detection algorithms based on geometry type. Specifically, we run convex decomposition
+over hand meshes and implement parallelized GJK [9] algorithm for hand self-collision check. For
+point-based object representation, we use half-plane collision check to detect its penetration depth with
+respect to each hand link.
+
+For collision-free grasps that lack stability, a more advanced approach is to perform an additional con-
+tact search using the unused fingers, as we already discussed in Section 5.3. This method enables the
+generation of multiple contact points on a single finger. This is the general form of Lightning Grasp,
+and will be integrated into a future software release.
+
+
+5.7   Discussion
+
+Viewing the algorithm through the lens of search reveals its broader utility and extensions. In this
+section, we review the core mechanics of Lightning Grasp from this perspective and discuss more ad-
+vanced applications. Fundamentally, any search or problem-solving algorithm can be visualized as a
+tree. The process begins at a root node and expands by making decisions at each step; the sequence
+of decisions from root to leaf forms a complete solution to the problem: we decide object pose, contact
+fingers, contact points, and hand configuration sequentially at different tree layers. We implement the
+feasibility and stability constraints at the tree node expansion steps, which ensures the validity of our
+result.
+
+
+                                                                      10
+Completeness A fundamental requirement for a search
+algorithm is completeness. Here, we define the complete-
+                                                                               G1                 G2               G3
+ness as the capability to find out all the potential solution.
+In this section, we mainly discuss the representation power
+                                                                                                                   Contact
+of Lightning Grasp briefly, and show that any grasp lie on                                                         Group
+a potential search path of our algorithm. Given any sta-                   Link
+                                                                           with contact
+ble grasp g = ( P, q), a sufficiently close approximation of
+P is guaranteed with high probability through randomly
+sampling at our first step. Now we consider contacts and                  Figure 8: Any grasp can be decomposed
+q. By definition, g is supported by a collection of contact               into several contact point groups, whose
+points attached to the hand kinematic tree for stability. We              points are independent of each other.
+can partition the contact points into independent groups                  Our algorithm (in general form) searches
+G1 , G2 , ..., Gn such that:                                              these contact groups to form a grasp.
+
+    1. For any e, e′ ∈ Gi , e ̸= e′ , after removing all links on the paths from the kinematics tree root to the
+       parent links of G1 , G2 , . . . , Gj−1 , e and e′ belong to different connected components.
+
+    2. For any e ∈ Gi , e′ ∈ Gj with i < j, they must either reside on different subtrees, or e′ is a descendant
+       of e.
+
+This partition can be done trivially by a topological sort, and we omit its construction for brevity. The
+general form of our algorithm can produce G1 , G2 , ..., Gn incrementally as discussed1 . Since q is defined
+as an IK solution to G1 , G2 , ..., Gn and our algorithm uses IK to realize these contacts, we can see that q
+can be realizable by our approach when the initial guess of IK is sufficiently close to the desired q.
+
+
+Reusing Search Result We can reuse the previous search results to speed up future grasp synthesis.
+For instance, we can resample contact points from a previously calculated contact domain, as one for-
+ward pass on a specific pose can still be far away from exhausting all the possible grasps. This approach
+is particularly suited for offline dataset generation, and we refer to it as multi-pass generation. From
+an algorithmic perspective, this is equivalent to another expansion and search starting from an internal
+node.
+
+
+Data-driven Search Although not implemented in this version, we believe that our search-based al-
+gorithm can be made even more efficient by incorporating self-play data as people did in model-based
+reinforcement learning. For example, we can train an object pose policy to generate candidate object
+poses, instead of relying on the human prior or fully random search. This can help to filter out bad
+object poses that are unlikely to have stable grasps given the current hand morphology. The training
+data can come self-play of Lightning Grasp, i.e., the model can learn which poses are promising given
+the past search experience.
+
+
+Modularity The modularity also enables interactive design, especially when we are interested in
+prompting some specific type of grasp. Specifically, we can manually designate object pose, contact
+patches, and allowed contact regions on the object surface before running a search. This can yield
+functional grasps matching human intention.
+
+
+6     Results
+
+6.1    Main Results
+
+The results are best understood visually, as shown in Figure 1,12, 13, 14. We evaluate our system on the
+Shadow hand [8] (22DOF) , LEAP hand [18] (16DOF), Allegro Hand [14] (16DOF), and DClaw Grip-
+  1 However, to strictly guarantee this, contact point optimization should be applied only in the final round. This might be
+
+unnecessary in practice.
+
+
+                                                            11
+Figure 9: Making High-Quality Contacts. Our kinematics optimization procedure ensures precise con-
+tact between the fingers and the object’s surface across diverse objects and hand morphologies.
+
+
+Table 1: Amortized effective samples per second (SPS) of our method on an NVIDIA A100 GPU. We
+evaluate representative everyday tools and objects spanning tiny (e.g. capsule), regular (e.g. apple)
+and non-convex (e.g. cup and tools) categories. We show trimmed average µ (excluding minimum and
+maximum) in the last column. Baseline results are omitted since their SPS is at least 10× lower. All the
+configurations complete within 6 seconds.
+
+ Hand      Capsule Apple Spoon          Cup     Scissors Screwdriver     Plier   Hammer Trimmed µ
+ Allegro    1296.1   1578.8    955.6   1090.0    989.2       1020.6     1545.0     944.2      1090.8
+ LEAP       3306.0    729.0    408.3    281.6    138.6        356.6      403.0     343.0       420.2
+ Shadow     1060.2    288.4    329.4    181.5    416.2        895.0      745.1     678.6       558.8
+ DClaw      2823.5   221.3     158.9   138.1     126.1        154.5      619.3     203.2      249.1
+
+
+per [1] (9DOF) with diverse YCB [3] objects and other open-sourced 3D objects from the internet (see
+acknowledgements). From tiny capsules and flat scissors to large non-covex bowls, our method gener-
+ates diverse and secure grasps for a wide range of irregular objects and for many hands. In particular,
+we find our method able to produce its functional grasp poses for those large-aspect ratio, nonconvex
+functional tools as well, although we do not specify any prior knowledge. We also provide the average
+throughput of the commonly used dexterous research hand in Table 1. Regardless of the object com-
+plexities, our algorithm consistently guarantees computational efficiency. Interestingly, we find that
+the search on the Allegro Hand consistently yields more valid samples than on other embodiments.
+In contrast, LEAP Hand, Shadow Hand, and DClaw Gripper exhibit more collisions during the filter-
+ing phase. The bulky motor layout of the LEAP Hand leads to frequent self-collisions. The high-DoF,
+five-finger design of the Shadow Hand introduces additional finger-crossing collision patterns. The
+nonconvex design of the DClaw’s fingertips introduces excessive collisions, while its lower number of
+degrees of freedom (DoF) further restricts potential grasping solutions. These findings also suggest that
+our algorithm may also serve as a useful evaluator for hand hardware design. We leave a more detailed
+discussion on hard cases to the next section.
+
+
+6.2   Hard Case Analysis
+
+We observe that the effective SPS of our algorithm decreases significantly for certain types of objects,
+with the most challenging cases involving highly non-convex geometries, such as cups. A represen-
+tative failure case is illustrated in Figure 11 (Right). Although our kinematic optimization effectively
+resolves local collisions around each contact point (under the assumption of local convexity), global-
+scale penetrations can still occur. To eliminate this, one hypothesis is to add some form of finger shape
+information into each box of the contact field, and during contact query we can filter contact points
+leading to hand-object collisions. In short, the search in earlier stages should also be collision-aware.
+We leave this as a future work.
+
+
+
+
+                                                   12
+      Arch                                 Single Forward Pass Profiling (Time)                                       SPS
+ TITAN X        2.6%     22.0%                  33.8%                          22.5%           11.1%        8.0%
+ Pascal
+                                                                                                                     626.1
+
+ V100           4.5%   14.3%               34.9%                     19.7%                  17.2%           9.1%
+                                                                                                                     1060.6
+ Volta
+
+
+ A100           2.8% 14.6%              27.2%                   23.6%              14.4%            17.2%
+                                                                                                                     1578.0
+ Ampere
+
+ RTX 4090       2.0% 10.8%                43.4%                          16.7%            16.9%            10.1%
+ Ada Lovelace
+                                                                                                                     2173.1
+
+       Object          Contact Domain      Contact              Kinematics             Kinematics              Postprocessing
+       Placement       Generation          Optimization         Optimization (I)       Optimization (II)
+
+
+Figure 10: Profiling of a Single Forward Pass. Performance measured on an Allegro Hand grasping a
+YCB Apple. Workload is balanced across different GPU architectures, consistently achieving hundreds
+of samples per second (SPS). Notably, performance on a TITAN X GPU remains hundreds of times faster
+than an baseline running on an A100 GPU.
+
+    Planned                                                                         Collision
+    Contact
+                                                          Object
+              Object                                                                                        Object
+
+                             Finger
+
+                       Collision
+                                                      Collision
+
+Figure 11: Common Failure (Rejected) Samples Produced by Our Search. The cases shown on the Left
+and Middle are common across all test scenarios. However, the failure case on the Right, caused by
+the non-convex nature of the object, can significantly reduce the effective SPS. How to design data
+structures to prune these cases during search remains an open research problem.
+
+
+6.3      System Performance Analysis
+
+Finally, we perform profiling to help readers identify potential computational bottlenecks in this sys-
+tem. We visualize our results on different main architectures, including Pascal, Volta, Ampere, and Ada
+Lovelace GPU architectures in Figure 10. The workload is balanced in general across different compo-
+nents on various GPU architectures. Contact optimization and kinematics optimization each account
+for approximately 33% of the total computation time. Our system’s performance scales with modern
+hardware, achieving faster speeds on more advanced architectures. We also observe that our perfor-
+mance on TITAN X is already 20-100 times higher than that of existing methods on an A100 GPU.
+
+
+7     Conclusion
+In this paper, we presented Lightning Grasp, a conceptually simple yet high-performance algorithm
+for procedural grasp synthesis. We introduced a novel data structure, the contact field, which enables
+efficient decomposition and provides a practical solution to a challenge that has persisted for decades.
+We detailed the design of our system pipeline and its key components, highlighting both the conceptual
+framework and empirical performance of our approach. Our results demonstrated the speed, diversity,
+and robustness of the generated grasps. We believe that Lightning Grasp represents a significant step
+toward fully harnessing the potential of dexterous manipulators.
+
+
+
+
+                                                           13
+Figure 12: Random Grasp Synthesis Samples of the LEAP hand (16 DOFs, 4 Fingers). From Top to
+Bottom: Glasses, YCB Bowl, YCB Clamp, YCB Mug, and YCB Spoon.
+
+
+
+
+                                            14
+Figure 13: Random Grasp Synthesis Samples of the Allegro hand (16 DOFs, 4 Fingers). From Top to
+Bottom: Allen Wrench, Capsule, Plier, YCB Wrench, and YCB Screwdriver.
+
+
+
+
+                                              15
+Figure 14: Random Grasp Synthesis Samples of the DClaw Gripper (9 DOFs, 3 Fingers). From Top to
+Bottom: YCB Apple, YCB Cup, YCB Scissors, YCB Strawberry, and YCB Marker. Its morphology differs
+significantly from that of a human hand.
+
+
+
+
+                                              16
+8    Acknowledgments
+Zhao-Heng Yin is supported by the ONR MURI grant N00014-22-1-2773 at UC Berkeley. Pieter Abbeel
+holds concurrent appointments as a Professor at UC Berkeley and as an Amazon Scholar. This research
+was conducted at UC Berkeley and is not affiliated with Amazon.
+
+The first author would like to thank Toru Lin for an interesting discussion on writing style. This paper is
+also dedicated to the Computer Science Divisions of the first author’s past institutions for the wonderful
+memories that came back during this project.
+
+We would also like to thank the providers of the following 3D assets licensed under Creative Commons:
+
+    • https://sketchfab.com/3d-models/allen-wrench-02ebda14785f480b965da3fc2115cd7f.
+    • https://sketchfab.com/3d-models/pliers-63716d7381a742e3aef3d74c8759b0c9.
+    • https://sketchfab.com/3d-models/pill-capsule-93518f94ebd540c3b9da45ab67cf5590.
+    • https://sketchfab.com/3d-models/reading-glasses-cb92f0ac50ea46d5ab17036f279c3aa4.
+
+
+References
+ [1] Michael Ahn, Henry Zhu, Kristian Hartikainen, Hugo Ponte, Abhishek Gupta, Sergey Levine, and
+     Vikash Kumar. Robel: Robotics benchmarks for learning with low-cost robots. In Conference on
+     Robot Learning (CoRL), 2020.
+ [2] Jeannette Bohg, Antonio Morales, Tamim Asfour, and Danica Kragic. Data-driven grasp synthe-
+     sis—a survey. IEEE Transactions on robotics, 30(2):289–309, 2013.
+ [3] Berk Calli, Arjun Singh, James Bruce, Aaron Walsman, Kurt Konolige, Siddhartha Srinivasa, Pieter
+     Abbeel, and Aaron M Dollar. Yale-cmu-berkeley dataset for robotic manipulation research. The
+     International Journal of Robotics Research, 36(3):261–268, 2017.
+ [4] Jiayi Chen, Yubin Ke, Lin Peng, and He Wang. Dexonomy: Synthesizing all dexterous grasp types
+     in a grasp taxonomy. In Robotics: Science and Systems (RSS), 2025.
+ [5] Jiayi Chen, Yubin Ke, and He Wang. Bodex: Scalable and efficient robotic dexterous grasp synthesis
+     using bilevel optimization. In International Conference on Robotics and Automation (ICRA), 2025.
+ [6] Sirui Chen, Jeannette Bohg, and C Karen Liu. Springgrasp: Synthesizing compliant, dexterous
+     grasps under shape uncertainty. In Robotics: Science and Systems (RSS), 2024.
+ [7] Sirui Chen, Albert Wu, and C Karen Liu. Synthesizing dexterous nonprehensile pregrasp for un-
+     graspable objects. In ACM SIGGRAPH 2023 Conference Proceedings, pages 1–10, 2023.
+ [8] Shadow Robot Company. Dexterous hand series.
+ [9] Elmer G Gilbert, Daniel W Johnson, and S Sathiya Keerthi. A fast procedure for computing the dis-
+     tance between complex objects in three-dimensional space. IEEE Journal on Robotics and Automation,
+     4(2):193–203, 2002.
+[10] Tero Karras. Maximizing parallelism in the construction of bvhs, octrees, and k-d trees. In Pro-
+     ceedings of the Fourth ACM SIGGRAPH/Eurographics Conference on High-Performance Graphics, pages
+     33–37, 2012.
+[11] Gagan Khandate, Siqi Shang, Eric T Chang, Tristan Luca Saidi, Yang Liu, Seth Matthew Dennis,
+     Johnson Adams, and Matei Ciocarlie. Sampling-based exploration for reinforcement learning of
+     dexterous manipulation. In Robotics: Science and Systems (RSS), 2023.
+[12] Toru Lin, Zhao-Heng Yin, Haozhi Qi, Pieter Abbeel, and Jitendra Malik. Twisting lids off with two
+     hands. In Conference on Robot Learning (CoRL), 2024.
+
+
+                                                    17
+[13] Tengyu Liu, Zeyu Liu, Ziyuan Jiao, Yixin Zhu, and Song-Chun Zhu. Synthesizing diverse and
+     physically stable grasps with arbitrary hand structures using differentiable force closure estimator.
+     IEEE Robotics and Automation Letters, 7(1):470–477, 2021.
+[14] Wonik Robotics Co. Ltd. Allegro hand.
+
+[15] Haofei Lu, Yifei Dong, Zehang Weng, Florian Pokorny, Jens Lundell, and Danica Kragic. Grasp-
+     ing a handful: Sequential multi-object dexterous grasp generation. IEEE Robotics and Automation
+     Letters, 2025.
+[16] Andrew T Miller and Peter K Allen. Graspit! a versatile simulator for robotic grasping. IEEE
+     Robotics & Automation Magazine, 11(4):110–122, 2004.
+[17] Adam Paszke, Sam Gross, Francisco Massa, Adam Lerer, James Bradbury, Gregory Chanan, Trevor
+     Killeen, Zeming Lin, Natalia Gimelshein, Luca Antiga, et al. Pytorch: An imperative style, high-
+     performance deep learning library. In Neural Information Processing Systems (NeurIPS), 2019.
+[18] Kenneth Shaw, Ananye Agarwal, and Deepak Pathak. Leap hand: Low-cost, efficient, and anthro-
+     pomorphic hand for robot learning. arXiv preprint arXiv:2309.06440, 2023.
+[19] Ruicheng Wang, Jialiang Zhang, Jiayi Chen, Yinzhen Xu, Puhao Li, Tengyu Liu, and He Wang.
+     Dexgraspnet: A large-scale robotic dexterous grasp dataset for general objects based on simulation.
+     In International Conference on Robotics and Automation (ICRA), 2023.
+
+[20] Zehang Weng, Haofei Lu, Danica Kragic, and Jens Lundell. Dexdiffuser: Generating dexterous
+     grasps with diffusion models. IEEE Robotics and Automation Letters, 2024.
+[21] Zhao-Heng Yin, Changhao Wang, Luis Pineda, Francois Hogan, Krishna Bodduluri, Akash
+     Sharma, Patrick Lancaster, Ishita Prasad, Mrinal Kalakrishnan, Jitendra Malik, et al. Dexterity-
+     gen: Foundation controller for unprecedented dexterity. In Robotics: Science and Systems (RSS),
+     2025.
+[22] Jialiang Zhang, Haoran Liu, Danshi Li, XinQiang Yu, Haoran Geng, Yufei Ding, Jiayi Chen, and
+     He Wang. Dexgraspnet 2.0: Learning generative dexterous grasping in large-scale synthetic clut-
+     tered scenes. In Conference on Robot Learning (CoRL), 2024.
+
+
+
+
+                                                   18
+

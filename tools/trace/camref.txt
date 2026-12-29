@@ -1,0 +1,4 @@
+setMarkers(false);const e=rig.map.LeftEye.userData.restWorldP.y;const ec=0.0818*1.17*0.9528;
+// match 16ccf6ab: eye 436, eye-chin 192px of 1024 -> frame height = 1024/192 ec; centre y px 512 -> 76 px above eye
+const H=1024/192*ec, cy=e+(436-512)/192*ec; const fov=30*Math.PI/180; const d=H/2/Math.tan(fov/2);
+window.__cam&&0; setView([0,cy,d],[0,cy,0]);

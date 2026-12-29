@@ -1,0 +1,1571 @@
+                                         Contact Edit: Artist Tools for Intuitive Modeling of Hand-Object
+                                         Interactions
+                                         ARJUN S. LAKSHMIPATHY, NICOLE FENG, YU XI LEE, MOSHE MAHLER, and NANCY S. POLLARD
+                                         Carnegie Mellon University, USA
+arXiv:2305.02051v3 [cs.GR] 18 May 2023
+
+
+
+
+                                         Posing high-contact interactions is challenging and time-consuming, with                    ACM Reference Format:
+                                         hand-object interactions being especially difficult due to the large number of              Arjun S. Lakshmipathy, Nicole Feng, Yu Xi Lee, Moshe Mahler, and Nancy
+                                         degrees of freedom (DOF) of the hand and the fact that humans are experts                   S. Pollard. 2023. Contact Edit: Artist Tools for Intuitive Modeling of Hand-
+                                         at judging hand poses. This paper addresses this challenge by elevating                     Object Interactions. ACM Trans. Graph. 42, 4, Article 1 (August 2023), 20 pages.
+                                         contact areas to first-class primitives. We provide end-to-end art-directable               https://doi.org/10.1145/3592117
+                                         (EAD) tools to model interactions based on contact areas, directly manipulate
+                                         contact areas, and compute corresponding poses automatically. To make
+                                         these operations intuitive and fast, we present a novel axis-based contact
+                                         model that supports real-time approximately isometry-preserving operations
+                                                                                                                                     1   INTRODUCTION
+                                         on triangulated surfaces, permits movement between surfaces, and is both                    Posing high contact interactions remains a challenging and time-
+                                         robust and scalable to large areas. We show that use of our contact model                   consuming endeavor, even for seasoned animators. Despite the
+                                         facilitates high quality posing even for unconstrained, high-DOF custom rigs                intrinsic coupling of manipulator and object motion in the phys-
+                                         intended for traditional keyframe-based animation pipelines. We additionally                ical world, production workflows today largely treat the bodies
+                                         evaluate our approach with comparisons to prior art, ablation studies, user                 independently, requiring the animator to pose objects and all of
+                                         studies, qualitative assessments, and extensions to full-body interaction.
+                                                                                                                                     the manipulator joints in a layered, painstaking process utilizing
+                                         CCS Concepts: • Computing methodologies → Procedural animation;
+                                                                                                                                     forward and inverse kinematics. While several recent works have
+                                         Parametric curve and surface models.                                                        endeavored to partially automate the process with exciting results
+                                                                                                                                     (e.g., [Zhang et al. 2021]), these approaches are rarely adopted in
+                                         Additional Key Words and Phrases: hands, contact-driven methods, grasping,                  traditional keyframe-based animation pipelines due to their reliance
+                                         posing, inverse kinematics, optimization                                                    on priors, limited generalization to custom assets, and lack of a
+                                                                                                                                     built-in feedback loop enabling detailed artistic control over results.
+                                                                                                                                        Consequently, manual kinematic posing remains the dominant
+                                         Authors’ address: Arjun S. Lakshmipathy, aslakshm@andrew.cmu.edu; Nicole Feng,              strategy in production workflows today. This approach enables full
+                                         nfeng@andrew.cmu.edu; Yu Xi Lee, yuxilee@andrew.cmu.edu; Moshe Mahler,
+                                         mmahler@andrew.cmu.edu; Nancy S. Pollard, nsp@cs.cmu.edu, Carnegie Mellon Uni-              artistic control and can work for any interaction; however, changes
+                                         versity, Pittsburgh, Pennsylvania, USA.                                                     to the object or hand scale, geometries, kinematic structures, or even
+                                                                                                                                     basic isometric transformations require complete re-casting of the
+                                                                                                                                     desired poses, resulting in a laborious and costly process. We argue
+                                         Permission to make digital or hard copies of part or all of this work for personal or       that the lack of intrinsic pose coupling is ultimately responsible
+                                         classroom use is granted without fee provided that copies are not made or distributed
+                                         for profit or commercial advantage and that copies bear this notice and the full citation   for the majority of these difficulties. To address this challenge, we
+                                         on the first page. Copyrights for third-party components of this work must be honored.      propose to model this coupling explicitly by providing artist tools
+                                         For all other uses, contact the owner/author(s).                                            to work directly with contact areas.
+                                         © 2023 Copyright held by the owner/author(s).
+                                         0730-0301/2023/8-ART1                                                                          Contact areas, as the interaction interface between bodies in the
+                                         https://doi.org/10.1145/3592117                                                             real world, present an ideal primitive to model coupling between
+
+                                                                                                                                              ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+1:2   •   Arjun S. Lakshmipathy, Nicole Feng, Yu Xi Lee, Moshe Mahler, and Nancy S. Pollard
+
+
+hands and objects. Numerous recent works have showcased the ben-                          the object, creating substantial complexity for the animator. Even if
+efits of using contacts to drive grasping strategies (e.g., [Brahmbhatt                   a studio provides custom tools to add control handles in an ad-hoc
+et al. 2019b; Mordatch et al. 2012; Ye and Liu 2012]); however, these                     manner, the animator will still need to manipulate the skeletal rig,
+techniques are designed more with automation in mind than with                            approximating how the surface meshes of both the object and the
+the goal of artist control. Without the ability to edit arrangements,                     hand will interact. The end result is a process which is especially
+the value of using contacts as viable primitives rapidly diminishes.                      challenging, highly manual, and time-consuming for poses involving
+   This paper aims to address the aforementioned shortcomings,                            multi-asset interaction such as hands and objects. These tasks are
+such that contacts can be integrated into production workflows                            particularly daunting for early-career animators, who often end up
+directly, intuitively, and robustly. Specifically, we:                                    “fighting the rig" due to their lack of experience.
+     • propose and demonstrate contact areas as a useful mechanism                           One potential solution is to enable animators to define interactive
+        for specifying high-contact interactions,                                         poses on meshes directly and instead compute the optimal corre-
+     • present end-to-end art-directable tools for defining contact                       sponding rig pose automatically; however, it is equally challenging
+        areas, directly editing contact areas, and transferring contact                   to create robust tools which “just work" on a wide variety of geome-
+        areas between surfaces,                                                           tries due to fundamental differences in mesh desiderata between the
+     • define a novel contact model and foundational algorithms to                        geometry processing and animation communities. For example, the
+        manipulate and transfer contact areas using the model,                            tight coupling between rigging and skinning biases asset modeling
+     • modify an existing optimization framework to pose deformable,                      towards the construction of coarse meshes of quadrilateral primi-
+        unconstrained, high DOF manipulators,                                             tives, while many geometry processing algorithms assume, if not
+     • will release [on publication] a Maya plugin for use and to                         outright require, triangle primitives. Although quads can be trivially
+        facilitate comparisons to our approach.                                           triangulated, there is no oversight to ensure that these assets have
+   The techniques proposed in this paper are fully deterministic, not                     additional desirable properties (e.g. uniform sampling, no triangle
+reliant on external priors, computationally inexpensive, robust to                        inequality violations, etc.). Additionally, in an effort to reduce asset
+high complexity interactions, provide transparent behavior, enable                        creation time and overall production costs, a growing number of
+intuitive interfaces, and are designed to facilitate artistic interaction                 assets today are obtained from alternate sources such as 3D scans or
+with the animator. We validate these claims by putting our plugin                         CAD models designed for printing, which have far more degenerate
+in the hands of real animators to show that high quality results                          properties than in-house artist models.
+can be generated even with minimal training. Finally, although this                          Art-directable (AD) tools are expected to operate under such work-
+paper primarily targets hand-object interaction, we show that the                         flows and provide an easy-to-understand interface, produce pre-
+approach generalizes well to other scenes featuring large areas of                        dictable behavior, enable refinement, be reasonably fast and robust
+contact, such as a full-body character sitting down into a chair.                         to a wide range of assets, and must be flexible enough to accommo-
+                                                                                          date a wide variety of user and project needs in order to provide
+2 PRODUCTION PROCESS OVERVIEW                                                             value. End-to-end art-directable (EAD) tools, which enable animators
+                                                                                          to create results from scratch entirely under the tool framework,
+Modern production workflows for traditional 3D keyframe-based
+                                                                                          are even more challenging to design; instead, the large majority of
+CG media involve a large number of stakeholders but generally
+                                                                                          tools today are “last-mile" only, requiring the animator to perform
+follow a standardized pipeline depicted below. More comprehensive
+                                                                                          a significant amount of upfront work manually in order to utilize
+overviews are available online1 :
+                                                                                          them. This paper presents EAD tools for hand-object pose gener-
+                                                                                          ation through the direct manipulation of contact areas, which are
+                                                                                          fully compatible with existing posing tools, founded on principled
+                                                                                          mathematics, easy to understand, and more broadly generalizeable
+                                                                                          to multi-object interactions.
+   Each stage is carried out by one or multiple subteams and over-
+seen by an art director, while the entire production is overseen by
+an executive director. While the pipeline is effective in promoting                           3     RELATED WORKS
+specialization and is scalable to large organizations, the separation                         Contact-driven approaches have been employed on numerous occa-
+of work does create several important caveats in operations.                                  sions in a variety of contexts. We consider three broad categories of
+   Character assets are modeled, rigged, and skinned at the asset                             related prior work: pose refinement; grasp and manipulation synthe-
+creation stage, and are subsequently delivered as final products to                           sis; and inverse kinematics. We also survey the texture and material
+the animation stage. Animators do not typically modify these assets,                          transfer literature, which is relevant to our particular method.
+but nonetheless are expected to generate high quality poses and
+must be able to iterate and explore multiple poses while including                            3.1    Pose Refinement
+input from the art and executive director. The rigging team will                              One of the most popular uses of contact information is to refine
+create basic and unconstrained control handles to address the need                            coarse poses, often with the goal of removing unwanted artifacts
+for grasp oriented interaction. These handles are often generic and                           and improving physical plausibility. For example, contact points
+may not consider where and how the hand will make contact with                                have been used to drive physics-based motion synthesis [Liu 2008],
+1 https://dreamfarmstudios.com/blog/3d-animation-pipeline/                                    refine tracked data into physically plausible solutions [Ye and Liu
+
+ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+                                                                          Contact Edit: Artist Tools for Intuitive Modeling of Hand-Object Interactions • 1:3
+
+
+2012], generate hand motion for full body motion capture through          the grasps are available from external sources. This paper provides
+stochastic optimization [Zhao et al. 2013], and improve the quality       the critical missing pieces required to create and edit contact areas
+of hand-hand interactions through compiled databases [Lee et al.          from the ground up, thus eliminating reliance on external data com-
+2017]. They have been used in some interactive applications, in one       pletely and enabling the creation of EAD tools. We also introduce a
+prior work enabling animators to specify contact points to facilitate     simple, but necessary modification to the optimization formulation
+fusing of independently tracked hand and object motion [Hamer             presented in previous work to enable our tools to compute solutions
+et al. 2011]. All of these approaches use single point contact models.    for unconstrained high DOF rigs.
+   Area and volumetric representations of contact provide greater
+solution consistency over larger regions. For example, deformable
+models have been utilized to correct reconstructed geometries in          3.3     Inverse Kinematics
+an effort to resolve self-collisions [Smith et al. 2020]. Regional con-   Posing characters to meet contact targets has long been addressed
+tact maps have also been inferred [Grady et al. 2021; Jiang et al.        through inverse kinematics (IK). Zhao and Badler were the first to
+2021] by training on publicly available datasets [Brahmbhatt et al.       describe inverse kinematics as a general optimization problem [Zhao
+2019a, 2020] or in house using motion capture [Taheri et al. 2020]        and Badler 1994], pointing out the flexibility of formulating optimal
+to optimize coarse pose estimates. Like these works, we exploit full      pose with an objective function rather than following a specific
+contact regions, but address the scenario where ground truth data         iterative IK process. This theme has been carried forward in follow-
+is not available and may not exist. Instead, we strive to provide the     up works which allowed artists to work with many IK handles stably
+animator with tools to create and manipulate contact regions to           and robustly to pose characters [Yamane and Nakamura 2003]. A
+create an envisioned result from scratch.                                 relatively recent survey of IK approaches can be found in the work
+                                                                          of Harish et. al. [Harish et al. 2016]. Our optimization can be viewed
+                                                                          as a solution to the IK problem when the IK targets are contact areas.
+3.2   Grasp Synthesis                                                     We present a modification of the optimization approach in previous
+Contacts have played a vital role in the generation of grasps and         works [Lakshmipathy et al. 2022] that works reliably and robustly
+manipulations. Computing kinematically or dynamically feasible            to solve this problem.
+whole hand grasps, especially for dexterous manipulators, is a no-
+toriously challenging problem with a long studied history. Histor-
+ical works typically considered grasps analytically by examining          3.4     Texture and Material Transfer
+point contact models with Coulomb friction [Murray et al. 1994;           Our method of contact parameterization and transfer based on log-
+Siciliano and Khatib 2007]. Other techniques include performing           arithmic maps (i.e. geodesic distance and direction) is similar to
+global searches for kinematically feasible grasps meeting certain         methods previously used in texture transfer and mesh editing. Like
+constraints [Pollard 1997], leveraging passive compliance to exploit      our method, previous works use the log map to parameterize surface
+automatic contact dynamics from physics simulation [Pollard and           patches with respect to a “spine" and allow user control over the
+Zordan 2005], and targeting optimal independent regions within            transfer process by specifying a starting point and direction for
+which point contacts can be placed [Roa and Suarez 2009]. Contacts        the spine on the target mesh [Biermann et al. 2002]. However, the
+have also been used as error terms in the training of generative          existing technique [Biermann et al. 2002] requires both the source
+models [Christen et al. 2021; Wu et al. 2021]. A number of works tar-     and the target mesh to be parameterized over the plane, which ren-
+get manipulation planning and optimization by switching between           ders the method complicated and costly. In contrast, our method
+contact modes [Cheng et al. 2021] or by optimizing contact place-         performs no intermediate parameterizations: contact patches are
+ment and forces for physically plausible results [Hazard et al. 2020;     instead parameterized directly via surface-computed log maps and
+Mordatch et al. 2012]. The 𝜖 metric proposed by Ferrari and Canny         patches are transferred by tracing geodesics on the target surface.
+for evaluating grasp wrench spaces [Ferrari and Canny 1992] – the         The log map parameterization has also been used to transfer texture
+most widely used grasp quality evaluation metric – is fundamentally       “decals" [Schmidt et al. 2006]; however, the computed log maps are
+rooted in its analysis at individual contact points.                      approximations and exhibit accuracy degeneration that depends on
+   However, characterization of grasps as single points highly sim-       the sampling of the underlying surface. This technique [Schmidt
+plifies the complexities of real interactions and cannot account for      et al. 2006] also experiences texture “foldover” when the underlying
+geometric consistency outside the designated point. This is espe-         sampling is too sparse, where discretization artifacts cause the tex-
+cially problematic for manipulators with deformable skins, which          ture fold over itself. We instead compute log maps which are always
+may utilize large contact regions to grasp objects. Solutions capa-       exact in the polyhedral sense using the MMP algorithm [Mitchell
+ble of generating high quality results through the integration of         et al. 1987] while still maintaining interactive rates. Additional con-
+differentiable contact dynamics have been presented [Turpin et al.        trol is provided by allowing users to parameterize contact patches
+2022]; however, it is challenging to define a custom grasp through        with respect to an axis of choice, enabling artifacts to be avoided
+this framework or compute solutions in timescales acceptable for          even for difficult transfers. In summary, our approach contributes
+interactive iteration. Instead, the precedents of optimizing poses        interactive texture transfer and editing, with log maps that are al-
+by matching contacts [Brahmbhatt et al. 2019b; Lakshmipathy et al.        ways exact in the polyhedral sense, and that avoids the need for
+2022] are most relevant to our work; however, these methods focus         an intermediate mesh parameterization as well as the high patch
+largely on grasp generation and assume that contact areas defining        distortions and foldover that can come from prior approaches. We
+
+                                                                                    ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+1:4   •   Arjun S. Lakshmipathy, Nicole Feng, Yu Xi Lee, Moshe Mahler, and Nancy S. Pollard
+
+
+
+                       (a)                                                                isometric transformations to P (translation, rotation, etc.) Impor-
+                                                                                          tantly, our representation must enable interactions with patches to
+          Start                                                       Finish              be intuitive, predictable, and fast.
+                                                                                             Our first insight is that embedding an open curve is significantly
+                                                                                          easier than embedding a region or closed loop. Hence we parame-
+                             (d)           (b)            (c)                             terize P with respect to an open curve A which we call an “axis”.
+                                                                                          We define axis A as a piece-wise geodesic curve on Ω containing:
+                                                                                                (1) a finite set of points {𝑎 1, . . . , 𝑎𝑚 } ∈ Ω, with a shortest geodesic
+                                                                                                    𝑔𝑖 connecting each pair of adjacent points (𝑎𝑖 , 𝑎𝑖+1 ) for 𝑖 =
+                                                                                                    1, . . . , 𝑚 − 1;
+                       (e)                                           (f)                        (2) turning angles {𝜙𝑖 }𝑚−1
+                                                                                                                         𝑖=2 , where each 𝜙𝑖 is the angle of rotation
+                               Create and Refine                                                    from the ending direction of 𝑔𝑖−1 to the initial direction of 𝑔𝑖 ,
+                                                                                                    expressed in the tangent space of 𝑎𝑖 .
+Fig. 1. High level overview of our tool workflow. Starting from a given
+                                                                                              For every point 𝑝 ∈ P, we store:
+hand and object, the artist typically starts by (a) creating contact areas
+on the hand and manipulating them into their final positions before (b)                         (1) the closest point 𝑞 on A
+transferring them to the object to generate a corresponding set. Artists                        (2) the logarithmic map log𝑞 (𝑝) encapsulating the distance 𝑟 𝑝
+can then (c) compute the manipulator pose from the contact areas and                                from 𝑞 to 𝑝 and the initial direction 𝜃 𝑝 of a geodesic from 𝑞 to
+(d) use the result as feedback to edit the contact areas on the hand and                            𝑝 expressed in the tangent space of 𝑞. The angle 𝜃 𝑝 is taken
+object in an iterative feedback loop. Artists can alternatively (e) first create
+                                                                                                    relative to the tangent direction 𝑇 (𝑞) of A at 𝑞. (If 𝑞 = 𝑎𝑖 for
+a (often coarse) pose using traditional posing tools and designate contact
+areas afterword. (f) Refinement continues until the final result is acceptable.
+                                                                                                    some 𝑖, then 𝑇 (𝑞) is taken as either the initial direction of 𝑔𝑖 ,
+                                                                                                    or the ending direction of 𝑔𝑖−1 .) See inset for diagram.
+
+                                                                                               With this parameterization, P can be
+provide the artist with the ability to define and change their own                        transferred from Ω to Ω ′ by first trans-
+axis , but also provide a default axis to start with.                                     ferring the axis A. In what follows, let
+   Some recent research also demonstrates flexible use of local log                       primed quantities denote the correspond-
+map parameterizations for contact, but defines the contacts differ-                       ing transferred quantity on Ω ′ . To transfer
+ently, including based on a boundary or based on a single repre-                          A, the position of its first point and initial tangent direction must
+sentative point [Lakshmipathy et al. 2022, 2021]. Neither existing                        be specified on Ω ′ ; then the position of A ′ on Ω ′ is completely
+representation was effective for our purposes, and we compare to                          determined by re-tracing its constituent geodesic segments on Ω ′ .
+them directly in Section 8.1.                                                             The transferred patch P ′ can then reconstructed on Ω ′ by simply
+   Our method of designating transfer via curves also bears some                          applying the exponential map, the inverse of the log map: For each
+similarity to existing work on cloth layering for arbitrary bodies                        𝑝 ∈ 𝑃, the corresponding 𝑝 ′ ∈ P ′ is obtained by tracing a geodesic
+via an ordered set of “freedom marks" [Igarashi and Hughes 2002]                          starting from 𝑞 ′ at an angle 𝜃 , taken relative to the tangent of A ′ at
+as well as determining equivalent functional maps [Gehre et al.                           𝑞 ′ , for a distance 𝑟 .
+2018]. Our method can be viewed as extending the literature on                                 The reason for parameterizing points 𝑝 ∈ P relative to closest
+designating correspondences via input curves, in this case moreso                         points in A is so that A acts as an intuitive control handle roughly
+as a basis for IK.                                                                        corresponding to the “skeleton” of P. Using closest points also
+                                                                                          distributes these “basis points” along A, which prevents the foldover
+4 METHODS                                                                                 that might occur in the transferred patch if we only parameterized
+                                                                                          𝑃 with respect to a single point (see Figure 14.)
+Figure 1 illustrates the workflow we aim to enable, which requires                             In general, the embeddings that result from this parameterization
+the ability to create and manipulate contact areas, transfer areas                        will not be truly isometry-preserving; for example, a geodesic ball
+between surfaces, and compute the appropriate pose. To support                            in a region with positive curvature will have a smaller area than a
+this workflow, we present our contact model, define the operations                        geodesic ball of the same radius in a region of zero curvature. The
+supported by our model, and detail the optimization process used                          embedding will be isometry-preserving if and only if the source re-
+to compute character pose from contact area correspondences.                              gion on Ω and target region on Ω ′ are themselves isometric, which
+                                                                                          will almost never occur. However, the strength of this method is that
+4.1       Contact Parameterization & Transfer                                             it can yield a reasonable embedding that approximately preserves
+4.1.1 Smooth formulation. We define a contact patch P ⊂ Ω as                              the shape of the patch, whether or not an isometric embedding exists.
+a closed region on surface Ω. To enable direct editing of contact                         Such robustness is especially important in artist-driven workflows,
+patches, we must develop a representation that enables patch trans-                       where physical and geometric plausibility is usually not strictly fol-
+fer and patch manipulation. Transfer is the task of computing an                          lowed. Furthermore, the majority of surface regions used as contact
+as-isometric-as-possible embedding of a patch P on a source surface                       regions in practice have low curvature, which inherently minimizes
+Ω into another target surface Ω ′ . Patch manipulation includes any                       distortion.
+
+ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+                                                                                  Contact Edit: Artist Tools for Intuitive Modeling of Hand-Object Interactions • 1:5
+
+
+
+
+                    Fig. 2. An overview of contact patch parameterization (a) and patch transfer (b). See Section 4.1 for technical detail.
+
+
+  The parameterization is also robust to the choice of axis. The                      In our plugin, the user need only specify the sequence of points
+exponential map is surjective by the Hopf-Rinow theorem, meaning                   A, while {𝑔𝑖 }𝑚−1
+                                                                                                   𝑖=1 and {𝜙𝑖 }𝑖=2 are computed from 𝐴 automatically.
+                                                                                                                𝑚−1
+any point 𝑝 on a connected surface Ω can be reached from any other                 More optimally, a typical use has the artist select only the start and
+point 𝑞 ∈ Ω by following a geodesic from 𝑞 for the appropriate dis-                end of the axis with all edge crossings along the geodesic connecting
+tance with the appropriate initial direction. Thus a parameterization              those two points automatically added to the axis representation,
+can be computed for any choice of axis (although some axes will be                 minimizing requirements for user input while simultaneously pro-
+more intuitive or yield better parameterizations than others – see                 viding a dense representation. Tangent vectors are represented as
+Section 9).                                                                        complex numbers in a local coordinate system. Defining a basis for
+                                                                                   tangent spaces at points on faces and edges is relatively straight-
+4.1.2 Discrete implementation. Parameters and the transfer process                 forward, since each face and pair of adjacent faces is on its own
+for the discrete formulation are illustrated in Figure 2. We discretize            intrinsically flat; we define tangent spaces at vertices using the
+the surfaces Ω, Ω ′ as manifold triangle meshes 𝑀 and 𝑀 ′ respec-                  definition of previous works [Sharp et al. 2019b]. Importantly, the
+tively, both of which may or may not have boundary. Analogous to                   definition of tangent bases at any discrete component enables our
+our setup in the smooth setting, the discrete axis 𝐴 is specified by:              method to be sampling-agnostic, which we demonstrate enables
+                                                                                   smooth manipulation equally well on both coarse and fine meshes.
+   (1) a finite set of points {𝑎 1, . . . , 𝑎𝑚 } on 𝑀, with a discrete geo-        To evaluate the exponential map, we trace discrete geodesics using
+       desic 𝑔𝑖 connecting each pair of adjacent points (𝑎𝑖 , 𝑎𝑖+1 ) for           the scheme described by [Polthier and Schmies 2006].
+       𝑖 = 1, . . . , 𝑚 − 1;                                                          To parameterize patch 𝑃, we first compute the closest point in 𝐴
+   (2) turning angles {𝜙𝑖 }𝑚−1
+                             𝑖=2 , where each 𝜙𝑖 is the angle of rotation          to each point 𝑝𝑖 ∈ 𝑃. Determining the closest point with absolute
+       from the ending direction of 𝑔𝑖−1 to the initial direction of 𝑔𝑖 ,          accuracy is not essential since the closest point only acts as the
+       expressed in the tangent space of 𝑎𝑖 .                                      point at which the log map will be computed and does not affect
+The patch is represented as a set of barycentric points 𝑃 = {𝑝 1, . . . , 𝑝𝑛 }     the accuracy of the log map itself. In our experience, we found that
+on 𝑀. For every point 𝑝𝑖 ∈ 𝑃, we will compute:                                     it sufficed to only consider the points {𝑎 1, . . . , 𝑎𝑚 } as closest points.
+                                                                                   Hence, we use the fast but approximate Vector Heat Method [Sharp
+   (1) the closest point 𝑎 𝑗 ∈ A to 𝑝𝑖 ;                                           et al. 2019b] to do closest-point interpolation, which determines the
+   (2) the log map log𝑎 𝑗 (𝑝𝑖 ), which represents the geodesic distance            closest point 𝑎 𝑗 ∈ 𝐴 to each point 𝑝𝑖 ∈ 𝑃.
+       𝑟𝑖 from 𝑎 𝑗 to 𝑝𝑖 , and the initial direction 𝜃𝑖 of a geodesic from            For each such pair (𝑝𝑖 , 𝑎 𝑗 ) ∈ 𝑃 × 𝐴, we then compute log𝑎 𝑗 (𝑝𝑖 ).
+       𝑎 𝑗 to 𝑝𝑖 , expressed in the tangent space of 𝑎 𝑗 . The angle 𝜃             Since the log map accuracy directly affects the accuracy of the
+       is taken relative to the tangent direction 𝑇 (𝑎 𝑗 ) of A at 𝑎 𝑗 .           patch reconstruction, we use an exact polyhedral geodesic algo-
+       𝑇 (𝑎 𝑗 ), also denoted 𝑇 ( 𝑗), is defined as the initial direction of       rithm [Mitchell et al. 1987], referred to here as MMP, to explicitly
+       the geodesic connecting 𝑎 𝑗 to 𝑎 𝑗+1 , expressed in the tangent             compute the exact geodesic ℎ𝑖 from 𝑎 𝑗 to 𝑝𝑖 . We compute log𝑎 𝑗 (𝑝𝑖 )
+       space of 𝑎 𝑗 ; for the axis endpoint 𝑎𝑚 , we use the direction              by computing the initial direction 𝜃𝑖 of ℎ𝑖 in the tangent space of 𝑎 𝑗 .
+       from 𝑎𝑚 to 𝑎𝑚−1 instead.                                                    In general, 𝜃𝑖 may be expressed with respect to an arbitrary polar
+
+                                                                                            ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+1:6   •   Arjun S. Lakshmipathy, Nicole Feng, Yu Xi Lee, Moshe Mahler, and Nancy S. Pollard
+
+
+axis; we express 𝜃𝑖 with respect to the outgoing direction 𝑇 ( 𝑗) of
+𝑔 𝑗 at 𝑎 𝑗 , i.e. we store 𝜃˜𝑖 = 𝜃𝑖 /𝑇 ( 𝑗). We store log𝑎 𝑗 (𝑝𝑖 ) as a single
+                                  ˜
+complex number 𝑧𝑖 := 𝑟𝑖 𝑒 𝑖𝜃𝑖 , where 𝑟𝑖 is the length of ℎ𝑖 . Figure 2(a)
+                                                                                                 (a)                                                                   (b)
+illustrates the process of patch parameterization.
+    We must also encode the axis 𝐴 for reconstruction on 𝑀 ′ . For
+each pair (𝑎𝑖 , 𝑎𝑖+1 ) of subsequent points in 𝐴, we store the length
+of the geodesic segment 𝑔𝑖 connecting them. For each point 𝑎𝑖 for
+𝑖 ∈ {2, . . . , 𝑚 − 1}, we also store the turning angle 𝜙𝑖 at 𝑎𝑖 , i.e.
+the angle between the incoming direction of 𝑔𝑖−1 at 𝑎𝑖 , and the
+outgoing direction of 𝑔𝑖 at 𝑎𝑖 , expressed in the tangent space of                               (d)                                                                   (c)
+𝑎𝑖 . These lengths and angles determine the position of 𝐴, up to an
+overall translation and rotation which must be stored explicitly.
+    We now describe the process of patch transfer. In what follows,
+primed quantities denote quantities on 𝑀 ′ that have been trans-                              Fig. 3. Illustrations of our editing operations applied to a sample contact. (a)
+ferred from 𝑀. To transfer 𝐴 to the target surface 𝑀 ′ , the user selects                     Starting from a contact painted on a coarse mesh using our custom brush,
+                                                                                              users can (b) rotate, (c) translate, or (d) locally deform the patch directly on
+a point 𝑎 1′ ∈ 𝑀 ′ . The user also specifies the initial direction 𝑇 ′ (1)
+                                                                                              the source domain. Black dots indicate axis start points.
+of the first geodesic segment 𝑔1′ of the transferred axis 𝐴 ′ . The axis
+𝐴 is transferred simply by tracing out its constituent geodesics on
+𝑀 ′ , starting from 𝑎 1′ and using 𝑇 ′ (1) as an initial direction; the                       4.2      Contact Painting
+rest of the axis is traced using the lengths and turning angles be-                       Contacts can be created either using off-the-shelf brush tools already
+tween geodesic segments computed from 𝐴 on 𝑀. After the axis                              provided by Maya or by our custom paint brush. We leave the choice
+has been transferred, the transferred patch 𝑃 ′ is reconstructed on                       up to users but briefly discuss use cases for both options.
+𝑀 ′ by tracing geodesics from the patch parameterization, subject                            On fine meshes or regions with dense sampling, users may find
+to one caveat. In the context of transfer, we actually want 𝑃 ′ to be                     it beneficial to select existing discrete vertices. Vertex selection is
+the mirror image of 𝑃 since 𝑃 ⊂ 𝑀 and 𝑃 ′ ⊂ 𝑀 ′ are intended to                           flexible, inexpensive, has no parameters beyond the brush size, and
+be in contact with each other with opposing normals. Hence, the                           is a method familiar to most artists. The drawback, however, is that
+angles used for geodesic tracing during axis and patch transfer will                      this method does not enable selection of arbitrary points such as
+be negated compared to the angles computed for their respective                           those within faces or in between edges, which leads to problems
+parameterizations on 𝑀. Figure 2(b) illustrates the process of patch                      creating dense contacts on coarse meshes.
+transfer.                                                                                    In response, we created our own brush tool which enables ar-
+    As discussed in Section 4.1, users are free to designate a variety of                 bitrary point selection by discretizing a NURBS curve drawn in
+axes 𝐴. This flexibility jointly makes interaction with contacts very                     screen space and projecting the points into mesh space via standard
+robust to user input and provides fine-grained control over where                         ray-mesh intersection. Our custom brush offers a solution to the
+and how the patch should be embedded into the target surface. For                         coarse mesh problem; however, it requires users to designate possi-
+example, if the user wanted the tentacle in Figure 4 to wrap around a                     bly unintuitive parameters such as the discretization step size and
+cylindrical object, one intuitive option would be to draw the axis to                     does not provide variable brush stroke sizes.
+coincide with the longitudinal axis of the tentacle patch. Choosing                          For these reasons, we allow heterogeneous creation of contacts
+different initial directions for that axis creates different wraps.                       using both brushes, which combined permit users to work directly
+    Our parameterization allows us to reconstruct complex contact                         with the original desired triangulated mesh, even if the mesh is
+patch shapes exclusively through computation of geodesics and geo-                        irregularly sampled or has poor triangulation in general.
+desic path tracing, which depends only on the mesh being manifold.
+Even after transfer, users can easily manipulate the patch on 𝑀 ′ sim-                        4.3      Contact Editing
+ply by manipulating the axis 𝐴 ′ ; the patch is simply re-constructed
+                                                                                          Our model supports three editing operations which aim to be as
+upon any changes to the axis. Parameterization is the most expen-
+                                                                                          isometric as possible: translation, rotation, and transfer. We addi-
+sive step of our method due to its reliance on an exact polyhedral
+                                                                                          tionally support local deformation (bending) of the patch, as well as
+method; however, it is a one time process and tends to not take
+                                                                                          hierarchical composition by linking multiple axes together. Since
+very long in practice. Please see the supplementary video for ap-
+                                                                                          the location of the patch is determined by its parameterization with
+proximate wall clock timescale on an example. Patch transfer and
+                                                                                          respect to its axis, to edit the patch we need only edit the axis. Defin-
+manipulation only requires the inexpensive operation of geodesic
+                                                                                          ing all patch editing operations as operations on the axis simplifies
+tracing and can be performed in real-time. We expand upon the sup-
+                                                                                          the editing process conceptually and computationally. Users can
+ported contact patch editing operations in proceeding subsections
+                                                                                          directly manipulate large and arbitrarily shaped contact regions
+and provide pseudcode for all algorithms in the appendix.
+                                                                                          using only the axis as a simple, low-dimensional control handle. All
+                                                                                          patch editing operations, which can be viewed in the supplementary
+                                                                                          video, execute at interactive rates. Pseudocode for each operation is
+                                                                                          available in the appendix.
+
+ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+                                                                               Contact Edit: Artist Tools for Intuitive Modeling of Hand-Object Interactions • 1:7
+
+
+4.3.1 Translation. We define patch translation as rigidly moving a
+patch along a specified path with as little rotation as possible with
+respect to the path. Mathematically, this definition corresponds
+to parallel transport of the patch along the path of translation. In
+practice, we found that simply transporting the patch along the
+shortest geodesic connecting the start point to the end point of the
+path of translation produced more predictable behavior than parallel-
+transporting the patch along the user-drawn path of translation.
+The process of patch translation is implemented as follows:
+   (1) the user drags the patch across the surface;
+   (2) the shortest geodesic between the start and end point of the
+       dragging path is computed using MMP;
+                                                                               Fig. 4. By drawing an appropriate axis (magenta), the user can easily specify
+   (3) the initial direction 𝑑®′ at the first point 𝑎 1′ of the patch axis     that the patch on the tentacle should be transferred to wrap around a
+       is transported along this shortest geodesic, using discrete             cylindrical object. Changing the start angle of the axis changes the wrap.
+       parallel transport [Sharp et al. 2019b];
+   (4) the axis is re-traced at the end point, and finally the patch is
+       reconstructed using its axis-based parameterization.
+                                                                               4.4     Kinematic Hand Posing
+   In the third step, discrete parallel transport of a vector with re-         After corresponding contacts on the object and hand have been
+spect to a path involves applying a change-of-basis to the vector              created and paired, we adopt a modified formulation of the opti-
+to keep it parallel as it passes through different local coordinate            mization in [Lakshmipathy et al. 2022] to compute the hand pose
+systems, which amounts to a sequence of simple complex arithmetic              that best matches the contacts, while simultaneously accounting
+operations. See Section 5.2 in [Sharp et al. 2019b] for details.               for surface geometries and user edits. Specifically, we start with the
+                                                                               existing formulation:
+4.3.2 Rotation. Rotation is the task of rotating the whole patch
+rigidly around a designated pivot point. Rotating the patch around
+                                                                                                           Í𝑁                               Í𝐽
+𝑎 1′ amounts to simply choosing another direction for initial direction              𝜽 ∗ = arg min          𝑖=0   (𝜆𝑑 Γ𝐷,𝑖 + 𝜆𝑛 Γ𝑁 ,𝑖 ) +     𝑗=0 𝜆𝑝 Γ𝑃,𝑗
+𝑑 ′ of the transferred patch axis 𝐴 ′ . Although it is possible to similarly                    𝜽                                                                (1)
+define rotation around any other point in 𝐴 ′ by constraining the                                   s.t.   𝜽 𝑳 ≤ 𝜽 ≤ 𝜽𝑼
+axis tangent direction at that point, the pivot point is always chosen
+                                                                               where 𝜽 is the degree of freedom vector, N is the total number of
+to be 𝑎 1′ for simplicity.
+                                                                               corresponding contact vertices, 𝐽 = |𝜽 |, 𝜽 𝑳 and 𝜽 𝑼 define the lower
+4.3.3 Local Deformation. While the editing operations defined so               and upper bounds of 𝜽 respectively, Γ𝐷,𝑖 penalizes for distance from
+far are intended to be as-rigid-as-possible transformations acting on          contacts, Γ𝑁 ,𝑖 attempts to align opposing surface normals, and Γ𝑃,𝑗
+the whole patch, we define local deformation as transforming only              encourages solutions near a rest pose or artist-defined prior.
+part of the patch rigidly, which corresponds to rotating part of the              Unfortunately, applying Eq. 1 as-is does not work for uncon-
+axis {𝑎𝑖 , 𝑎𝑖+1, . . . , 𝑎𝑚 } ⊂ 𝐴 around the point 𝑎𝑖 ∈ 𝐴 while keeping        strained, high-DOF systems characteristic of standard animation
+the rest of 𝐴 fixed. Like all other patch editing operations, local            rigs. Unlike robot hands whose DOFs are constrained by real-world
+deformations do not change the connectivity of the axis. Unlike                considerations, animation rigs are intended to provide as much
+global editing operations, however, this local rotation requires that          artistic flexibility as possible. A common approach is to model all
+we must update the turning angle 𝜙𝑖 at 𝑎𝑖 .                                    child joints as full 3-DOF ball joints and the root as a full 6-DOF
+                                                                               joint. Note that production rigs are typically far more complicated
+4.3.4 Hierarchical Composition. We allow the user to edit a sys-
+                                                                               than this formulation, often sporting more complex IK and NURBS
+tem of multiple patches in a hierarchical manner, by “parenting”
+                                                                               handles. Even under this simple formulation, however, we found
+(possibly multiple) child patches to a parent patch. For each child
+                                                                               that adopting Eq. 1 as-is produced mediocre results with highly
+patch, we use MMP to connect its axis to the axis of its parent with
+                                                                               undesirable characteristics such as contorted fingers and significant
+a geodesic. We choose to connect the first points in the axis for
+                                                                               self-intersections. See Figure 11c for one such example.
+simplicity, but note that connections can alternatively be made from
+                                                                                  To address this problem, we make two modifications. First, we
+the end point or any intermediate point if desired. The connected
+                                                                               drop the root DOF contributions to Γ𝑃 . Second, we select a much
+axes are equivalent to a single axis, with the only difference being
+                                                                               higher 𝜆𝑝 than described in the literature. By introducing the afore-
+that axis points may now possess multiple successors in the case
+                                                                               mentioned modifications, we are able to reliably position the ma-
+of branching. We store the turning angles and segment lengths cor-
+                                                                               nipulator near the contacts while restraining alterations to the rest
+responding to each newly-added axis point. Therefore, whenever
+                                                                               pose. The revised formulation is thus:
+the axis of the parent is updated, we can re-trace each child axis by
+applying the usual axis-tracing procedure to the single connected
+axis. Using the connected axes ensures that the position of each                                           Í𝑁                               Í𝐽
+                                                                                     𝜽 ∗ = arg min                (𝜆𝑑 Γ𝐷,𝑖 + 𝜆𝑛 Γ𝑁 ,𝑖 ) +     𝑗=5 𝜆𝑝 Γ𝑃,𝑗
+child patch relative to its parent patch is approximately maintained                            𝜽
+                                                                                                            𝑖=0
+                                                                                                                                                                 (2)
+throughout any operations applied to the parent patch.                                              s.t.   0 ≤ 𝜽 ≤ 2𝜋
+
+                                                                                         ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+1:8   •   Arjun S. Lakshmipathy, Nicole Feng, Yu Xi Lee, Moshe Mahler, and Nancy S. Pollard
+
+
+   The optimization with these surprisingly simple modifications                              in the case of human hands, our method does not require any pre-
+worked very well for us, scaling to rigs possessing north of fifty                            compiled hand pose priors and makes no assumptions of hand
+degrees of freedom, showing some robustness to starting position                              kinematics – artists could easily replicate the same procedure on a
+of the root, and retaining the benefits of cheap computation cost                             non-anthropomorphic hand, for example, where taxonomies may
+and full differentiability. We formulate and solve Eq. 2 using the                            be impossible to compile.
+NLOPT optimization library [Johnson 2017].
+                                                                                              5.4   Difficult Grasps on Higher Genus Topologies
+5 APPLICATIONS, EXPERIMENTS, AND RESULTS                                                      Routing multiple fingers through holes and around handles is an
+We illustrate the benefits of our approach using a variety of objects                         especially challenging task due to the large number of inter-object
+and 4 custom manipulators: a human hand, a long-fingered witch                                and self-intersections generated during traditional posing, many
+hand, a three-fingered alien hand, and a tentacle. All experiments                            of which would require movement of the palm and a subsequent
+were conducted using our Maya plugin coupled with the geometry-                               total repositioning of the fingers in the updated state to resolve.
+central library [Sharp et al. 2019a].                                                         Figure 10 shows two examples. Using contacts allows the animator
+                                                                                              to designate which parts of the handles are desirable for contact and
+5.1       Static Grasps                                                                       automatically generate a pose for the palm optimized for the desired
+Figures 5 and 6 illustrate some high quality poses synthesized using                          grasp. Different fingers can also be routed towards specific handle
+our framework. Generating poses such as these using a traditional                             regions to reduce self-intersections, while automated computation
+process is time consuming and iterative; however, our approach                                of the palm location can determine the optimal base pose position
+allows the user to quickly set up the desired shot by specifying                              required to produce such a routing.
+contact locations, after which the corresponding manipulator pose
+is automatically calculated in a manner that accounts for both rig                            5.5   Ablation Studies
+kinematics and skin deformation.                                                          To demonstrate the necessity of each term in Eq. 2, we performed
+                                                                                          an ablation study in which each optimization term is individually
+5.2       Rapid Grasp Transitions                                                         removed. Figure 11 illustrates the results of the study. As anticipated,
+Figure 7 illustrates a sequence of transitions between multiple pitch-                    removal of any terms results in catastrophic failure.
+ing grips, each of which was constructed through direct manip-                               Removal of Γ𝐷 removes all incentive to progress towards the
+ulation of contacts on the surface of a baseball. Each transition                         contacts, resulting in failure to even reach the desired object. Re-
+required exactly three manipulation operations: two translations                          moval of Γ𝑁 permits negligence of the geometry at the contact
+and one rotation to go from the knuckleball to the fastball, and three                    point locations, which creates ambiguity in distinguishing the ob-
+translations to move from the fastball to the curveball. The entire                       ject interior and exterior. This omission caused the tentacle to find
+sequence was generated by an untrained animator using reference                           a solution which conformed to the inside of the pole during part of
+photos in less than an hour after initial scene setup. Subtle details,                    the wrap rather than the outside. Finally, removal of Γ𝑃 commonly
+such as closing the gaps between fingers, were made by creating                           results in highly undesirable pose artifacts such as contorted fingers
+corresponding contact patches on different fingers of the same mesh.                      and large regions of self-intersection. We note that this omission is
+The full sequence can be viewed in the supplementary video.                               particularly problematic in the context of unconstrained problems
+                                                                                          where there is otherwise no quantitative regularization to prevent
+                                                                                          unnatural behaviors from emerging.
+5.3       Hierarchical Contact Transfer
+Artists can also paint multiple contacts onto the hand and then map
+them to an object in one broad sweep using hierarchical contact                               5.6   Extensions
+patch transfer. Figure 8 shows an example. Contacts on the hand are                       Although we have primarily considered manipulator-object interac-
+mapped to different areas of the bunny with a few mouse clicks. Our                       tion in this paper, the general-purpose nature of our contact formu-
+as-isometric-as-possible transfer process adapts well to the different                    lation permits application to arbitrary contact-rich contexts.
+geometric features on the bunny surface.                                                     Figure 12 illustrates an example in which various parts of a full
+   Figure 9 illustrates another example of this type of workflow,                         body are designated to make contact with the chair and floor. To
+this time showing adaptation to changes in object scale – a unique                        animate this sequence from the initial standing position after speci-
+benefit to our approach. This sequence was constructed using 4                            fying the contact sets, we start by fixing all joints and solving for
+keyframes in under 45 minutes by an inexperienced animator. To                            the position of the root joint at the center of the pelvis. Next, we
+do so, we transferred the contacts from the prior experiment to an                        unlock the lower body and solve for the leg positions which align
+identical starting point and axial direction of the sphere at each scale,                 the feet with the floor. Finally, we unlock the left and right arm sub-
+and use the solution from the previous keyframe as a prior for the                        systems and solve in order to bring the arms inward. Another use
+subsequent frame to reduce optimization time. The animated result                         case is to minimize foot movement during the in-betweens of the
+can be seen in the supplementary video. Note that while alternative                       sitting procedure, which we can do by solving for the foot contacts
+techniques such as drawing from pre-compiled taxonomies (e.g. [Li                         while the remainder of the upper body continues with the sitting
+et al. 2007; Sanso and Thalmann 1994]) may yield similar results                          interpolation.
+
+ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+                                                                                   Contact Edit: Artist Tools for Intuitive Modeling of Hand-Object Interactions • 1:9
+
+
+
+
+      Fig. 5. Poses created using our contact edit framework across kinematically and morphologically diverse manipulators in realistic in-situ contexts.
+
+
+
+
+Fig. 6. Additional poses generated by our solver across various manipulators
+and geometries.
+                                                                                   Fig. 8. Bulk transfer of a hierarchically organized identical set of contacts
+                                       (b)                                         on the hand complies to local geometric features on the head (left) and body
+                                                                                   (right) of the Stanford bunny.
+
+
+
+
+      (a)                                                               (c)
+
+Fig. 7. Our technique can create smooth transitions between multiple base-
+ball pitching grips, including a (a) knuckleball, (b) two-seam fastball, and (c)
+curveball.
+
+
+6 USER STUDIES
+We conducted a small user study to gauge the effectiveness of our
+                                                                                   Fig. 9. Demonstration of a manipulator adapting its grip in response to
+plugin in the hands of real animators.                                             variance in object scale.
+
+6.1     Subject Recruitment and Distribution
+Five subjects over age 18 were recruited from a combination of chan-               proficiency in Maya, including the ability to control rigs and change
+nels including internal university mailing lists, in-class announce-               camera views. Three out of five subjects came exclusively from an
+ments, and referrals. Subjects were expected to have basic working                 art background, while two had some technical background.
+
+                                                                                             ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+1:10    •    Arjun S. Lakshmipathy, Nicole Feng, Yu Xi Lee, Moshe Mahler, and Nancy S. Pollard
+
+
+
+
+                                                               (b)
+
+                           (a)
+
+
+
+
+                                                                                                                     Fig. 13. All user study items
+Fig. 10. Challenging grasps generated using our method (a) curling the fin-
+gers around the cluttered interior of a genus-1 mug handle and (b) between
+the two holes of a pair of genus-2 scissors.
+                                                                                            information (PII). Participants were additionally provided a Maya
+                                                                                            scene with a skinned and rigged hand asset, a 3D digital scan of a
+                                                                                            physical object, and the physical object itself as reference material.
+                                                                                            3D scans including geometry and textures were collected using an
+                                                                                            Artec Space Spider2 . Participants were permitted full internet use
+                                                                                            during each session and were permitted to ask unlimited questions.
+                                                                                            Figure 13 includes all objects used during the studies. For simplicity,
+                                                                                            and to reduce the learning burden, we provided subjects access only
+                                                                                            to the default vertex selection paintbrush already included in Maya
+                                                                                            due to the high polygon counts of the 3D scanned meshes.
+       (a)                       (b)                         (c)                               In the first session, participants were given an object by the proc-
+                                                                                            tor and asked to create as many good quality, natural looking poses
+                                                                                            as possible using the provided hand rig and object mesh. Partici-
+                                                                                            pants were then asked to recreate the same poses on a best effort
+                                                                                            basis in the second session using view-only replicas of their original
+Fig. 11. Catastrophic failures resulting from the removal of optimization
+                                                                                            poses. Participants were tasked with performing the first and second
+terms, including (a) distance, (b) normal, and (c) prior penalties.
+                                                                                            sessions either using our plugin or existing Maya tooling only. The
+                                                                                            order of tool usage was randomized to reduce ordering bias. In the
+                                                                                            third session, participants repeated the first session procedure but
+                                                                                            were allowed to select any object in Figure 13 and use our tool as
+                                                                                            much or as little as desired. In an effort to simulate a production
+                                                                                            workflow, participants were not allowed to modify the provided
+                                                                                            hand rig, skinning weights, object or hand geometry, or asset scales;
+                                                                                            however, subjects were allowed to perform rigid transformations to
+                                                                                            the object or rotate any of the hand joints. Each subject was played
+                                                                                            an audio recording of directions at the start of each session. Surveys
+                     (a)                                       (b)                          were sent to subjects at the completion of each session.
+Fig. 12. Result of applying our method to designate contacts on a full body
+(a) in preparation for sitting in a chair and (b) settled into the final pose.                 Subjects were given access to the tutorial video and a textual
+                                                                                            reference during each session in which our plugin was used. Al-
+                                                                                            though participants were told to create as many high quality poses
+6.2         Setup                                                                           as possible or replicate as many poses as possible in the previous
+Participants were asked to partake in three one hour sessions and                           session using the plugin, our primary intention in the first plugin
+were compensated with a $20 Amazon gift card at the end of each                             session was to provide subjects with hands-on experience with our
+session for a total of $60 per subject. Participants were asked to                          tool, and in particular the processes of creating, manipulating, and
+watch a 9 minute tutorial video prior to attending the first session                        clearing contacts, using and observing the optimization process, and
+but were not informed of session details in advance. All studies were                       navigating the general UI layout. To test the intuitiveness of plugin
+conducted in-person with a proctor present during each session.                             usage, we further randomly subdivided the first plugin session into
+Each session was conducted on a single workstation running an
+Intel i7 3.1 GHz processor with 8 GB of RAM. Sessions were screen-
+recorded without audio to limit exposure of personally identifiable                         2 https://www.artec3d.com/portable-3d-scanners/artec-spider
+
+
+
+ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+                                                                          Contact Edit: Artist Tools for Intuitive Modeling of Hand-Object Interactions •    1:11
+
+
+two pools: participants in the first pool were provided guided sug-        session. The response to optimizer-generated poses was generally
+gestions by the proctor for exploiting plugin features, while those        positive – most subjects were very satisfied, while some opted to
+in the second pool only received answers to queries.                       make minor changes after completion.
+   Rather than requiring users to designate an axis during contact            Dissatisfaction and criticisms were consistently associated with
+creation time, we provided users with an automatically computed            one of three issues: solutions to difficult optimization problems
+initial default axis to use with any newly created contact patch. We       such as those which involved very large wrist movement, contact
+tried two methods for computing a default axis. In the first method,       transfers to object locations with vastly different curvature than
+we simply connect the two furthest points on the patch with a              the source region, or generic UI layout and the lack of hotkeys. Sub-
+geodesic. In the second, we use an approximation of the patch’s            jects who understood optimization limitations deliberately tried to
+medial axis as the default axis: we use the heat method [Crane et al.      push the limits of the solver, while those who encountered some un-
+2017] to compute a smoothed distance field 𝑢 from the boundary of          wanted artifacts usually just modified the object transform slightly
+the patch, compute the gradient ∇𝑢, and record points where ∇𝑢             and re-solved. We also found that neither of our default axis genera-
+changes direction by an angle of more than 𝜋/2 as points on the            tion methods were really successful – regardless of the default axis
+(smoothed) medial axis. These points were then greedily connected          provided, subjects either preferred to create their own axis or opted
+into a curve using Dijkstra’s algorithm.                                   to move forward in spite of, rather than aided by, the generated
+                                                                           default axis.
+                                                                              While the subject pool was small, these results do suggest that our
+6.3   Results                                                              tool is intuitive and predictable, and more importantly that those
+Our findings were exciting and in some cases surprising. Although          results held true across users with different existing skill, users with
+the subject pool was small, the response was generally positive.           limited technical background, and in a variety of usage patterns.
+We elaborate upon detailed observations, positive feedback, and            We found it especially encouraging that many subjects approached
+criticisms in the proceeding paragraphs.                                   us directly after the final session and asked when the plugin would
+   One subject opted to use our plugin as a “last-mile" solver by          be available publicly, and even moreso that the inquires came from
+painting contacts after creating an initial pose manually, while the       heavy Maya users. A number of subject-generated poses, along with
+remainder, as expected, used our plugin as a “coarse" solver by            more detailed results comparing usage time split per subject between
+instead painting contacts in the beginning, solving for the pose           our plugin and existing tooling, are available in the appendix.
+automatically, and making minor adjustments manually at the end,
+if at all. 100% of subjects opted to paint contacts on the hand first
+                                                                            7     QUALITATIVE ASSESSMENTS
+and subsequently transferred them to the object. Three subjects
+opted to change the auto-generated default axis to an orientation          To assess the quality of user study results, we additionally conducted
+consistent across all contacts. The remaining two, who opted to            a round of qualitative assessments.
+keep the default axis in all cases, opted to bring the object close to
+the hand before transferring contacts. All subjects could easily tell       7.1    Subject Recruitment and Distribution
+when transfer results were undesired and were able to quickly alter        We published and distributed a survey online to a total of 65 individ-
+orientations via contact rotation. Subjects who heavily used contact       uals with a background or interest in animation via a combination of
+rotation and translation did so with fine-grained movements and            internal mailing lists, individual outreach, and class announcements.
+expressed satisfaction with the result. Local deformation was used         We also solicited the individual response of an expert animator with
+sparingly. Three subjects opted to start from scratch for each new         ten years of experience. Subjects were required to be over age 18.
+pose, while two chose to return to a template contact distribution         All subject information, with the exception of the expert animator,
+for re-use across multiple poses and expressed interest in having          was kept anonymous.
+an existing library for common regions such as fingertips or upper
+palm regions. All subjects that made fine-grained adjustments post
+optimization did so through manual rig adjustment rather than cre-          7.2    Setup
+ating or modifying contacts. With the exception of one subject who         We collected 12 poses generated by users from the previous study
+created very sparse contact sets, users never modified any weighting       which used our plugin in a substantial capacity and 12 poses created
+hyperparameters. All subjects opted to visualize the optimization          using fully manual FK tooling. Poses were selected based on overall
+progress to understand how the final solution was generated and,           quality by an internal review process. All selected poses are available
+more interestingly, how they could modify variables such as object         in the appendix.
+or contact placement to produce even more desirable results.                  Each pose generated using the plugin was paired with another
+   Despite the large variance in usage across even a limited subject       using only manual tooling primarily by user study subject ID, secon-
+pool, the response from all subjects in the third session was positive.    darily by item, and lastly at random with results from other subject
+One subject opted to use the plugin exclusively during the third ses-      IDs. All pairs of corresponding images are available in the appen-
+sion, and the remainder chose to use both toolsets together. 100% of       dix. Importantly, we note that the decision to primarily group by
+subjects claimed the plugin would be useful to other animators and         subject ID rather than object was to calibrate for individual skill
+found the tutorial video alone sufficient for using the tool regardless    level, both with respect to existing experience and the level of fa-
+of whether guided suggestions were provided in the introductory            miliarity with our plugin vs. existing tooling. Since poses using the
+
+                                                                                     ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+1:12   •    Arjun S. Lakshmipathy, Nicole Feng, Yu Xi Lee, Moshe Mahler, and Nancy S. Pollard
+
+
+plugin were largely sourced from the third session (e.g. where sub-
+jects were allowed to choose their object), nearly all pairs present
+non-corresponding items. Our results therefore assess the general
+ability of an individual subject with and without access to our plu-
+gin, which we consider more meaningful than comparing results
+between subjects.
+   Survey subjects were presented with 12 pairs of images in A/B
+format spanning each of the following categories:
+       • Overall visual appeal
+       • Realism / physical plausibility
+       • Complexity
+       • Natural appearance                                                                          (a)            (b)                     (c)            (d)
+Answer choice and category order was fully randomized to reduce
+ordering bias. Subjects were required to provide a response to all                         Fig. 14. Contact model behavior during transfer of a tentacle contact to
+                                                                                           a cylinder using (a) Our contact model and (b) its generated solution. (c)
+questions in order to receive credit for completion.
+                                                                                           The contact model from [Lakshmipathy et al. 2022] and (d) its generated
+                                                                                           solution
+7.3        Results
+Table 1 tabulates the results of the study, where each answer choice
+is awarded a score of +1 for a win, 0 for a loss, and 0.5 for a tie.
+Selections were required to have a vote differential of 4 or more to
+be considered the majority choice.
+                         Table 1. Qualitative study results
+
+                         Qualitative Study Results
+                                 Plugin Score      Manual Score
+           Overvall Visual
+                                       8                4
+              Appeal                                                                               (a)                        (b)                    (c)
+              Physical
+                                       6                6
+            Plausibility                                                                   Fig. 15. Contact sets used as the basis for pose solution comparisons using
+            Complexity                 4                8                                  (a) Our axis based area model (b) A curve-only model and (c) A single point
+              Natural                                                                      model
+                                      6.5              5.5
+            Appearance
+                                                                                               It is possible to parameterize only the patch boundary and recover
+   The expert opinion was relatively consistent with aggregate re-                         its interior via flood fill [Lakshmipathy et al. 2021]; however, since
+sults. Specifically, 9/12 plugin poses were preferred for visual appeal,                   our brush tools already enable easy user selection of areas, all points
+8/12 for physical plausibility, 4/12 for complexity, and 10/12 for nat-                    in the interior will be used for downstream optimization, and flood
+ural appearance. Overall, poses generated by the plugin performed                          fill is slow to run on fine meshes, it is faster to keep the whole
+as well, if not better, than fully manual posing in a majority of cate-                    region rather than re-compute the interior per edit, especially since
+gories. Importantly, we note that the loss in complexity is expected                       our method is fast enough to perform real-time editing operations
+since users were exposed to the plugin for the first time during                           without compromising robustness. Bypassing flood fill also enables
+the previous sessions. We note that poses such as those in Figure                          our operations to be sampling-agnostic, which provides consistent
+10 are possible to generate, but require more experience. However,                         editing behavior and performance across different triangulations.
+performance in the remaining categories clearly indicate that our                              The axis model is also significantly more robust than the single-
+tools have a substantial impact on pose quality.                                           point log map embedding [Lakshmipathy et al. 2022], which notably
+                                                                                           suffers the same drawbacks of far-region distortion and foldover as
+8 COMPARISONS                                                                              prior works in the texture transfer literature. As illustrated in Figure
+8.1 Contact Model Comparisons                                                              14, these limitations can result in unexpected complete breakdowns
+We compare our axis-based contact model to those of previous                               of editing and transfer operations in perfectly reasonable use cases,
+works [Lakshmipathy et al. 2022, 2021], which are boundary-based                           ultimately leading to unpredictable behavior.
+methods that store bounding contact points only and utilize a single-
+point log map embedding to respectively. Our model is optimized for                        8.2   Posing Method Comparisons
+usage as an artist tool, with the goal of minimizing the time taken                        We also perform a comparison of the solutions generated by our op-
+both to digest an original user specification as well as to perform                        timization framework utilizing contact areas against both traditional
+downstream editing and optimization.                                                       single point IK and a “curve-only" variation inspired by the Line of
+
+ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+                                                                           Contact Edit: Artist Tools for Intuitive Modeling of Hand-Object Interactions •    1:13
+
+
+
+
+                                                                            Fig. 17. (a) Our transfer method can produce large unwanted distortion if
+                                                                            the axis (magenta) is drawn such that the patch parameterization depends
+                                                                            on geodesics expected to travel outside of a non-convex domain. (b) However,
+         (a)                        (b)                     (c)
+                                                                            desired results can still be obtained by simply choosing the axis to lie entirely
+                                                                            within the patch region.
+Fig. 16. Poses computed using (a) Our axis-based area model (b) A curve-
+only model and (c) A single point model
+
+
+Action [Guay et al. 2013]. Figure 15 illustrates the contact sets used
+as the basis for each solution. Full contact areas were approximated
+as single points and curves respectively on a best-effort basis. We
+found that responses were fairly consistent regardless of curve or
+point placement in ambiguous cases such as the large palm contact.
+Corresponding object points were selected individually in the single
+point formulation and were transferred using our axis-based solu-
+tion in the case of the curve and area formulation, where the curve
+itself was used as the axis in the former case. All solutions were
+computed from same start pose using the same solver and number
+of iterations, but note that weighting coefficients 𝜆𝑑 , 𝜆𝑛 , and 𝜆𝑝 had
+to be altered to account for differences in point density. Specifically,    Fig. 18. Although the geodesic tracing step of our transfer process is not
+the values used are:                                                        directly applicable to nonmanifold and disconnected surfaces, contact trans-
+    Table 2. 𝜆 weighting values used to generate results in Figure 16.      fer can still be achieved between such surfaces via the use of a manifold
+                                                                            offset mesh. Parameterization and transfer occurs between the offset sur-
+                                                                            faces, and patches are transferred between the original and offset surfaces
+                      𝜆 Weighting Values
+                                                                            via projection. Offset surfaces in this figure were constructed using the
+                           𝜆𝑑         𝜆𝑛                   𝜆𝑝               “shrinkwrap” modifier in the open-source 3D software Blender.
+         Single Point     3.5         6.1                 10.0
+         Curve Only       1.0         1.2                 10.0
+          Full Area       1.0         1.0                 10.0              however, underscores a general limitation: given two curves of the
+   Figure 16 illustrates the poses computed under each formulation,         same length, it is not possible to non-uniformly weight the impor-
+while Table 2 provides the weighting coefficients used the gener-           tance of one curve over another without either artificially making
+ate the results. We note that both the single point and curve-only          one curve sparser than the other or introducing more hyperpa-
+formulations resulted in solutions which produced highly unnat-             rameters to adjust the weighting. In contrast, an area formulation
+ural finger configurations or significant penetration between the           implicitly provides non-uniform weighting capability by design.
+palm and the object respectively. The single point formulation also         We note this observation to be particularly valuable in the con-
+required extensive testing of contact point placement and hyperpa-          text of artist tools since users already make this designation during
+rameter tuning even to produce a somewhat similar result and was            creation of the contact areas themselves, which improves overall
+highly sensitive to changes, while curve and area formulations were         intuitive understanding of tool usage in comparison to tweaking
+less sensitive to changes. Importantly, we note that the choice of          weighting hyperparameters. Additionally, the results demonstrate
+𝜆-values for the area based contacts not only produced the result in        that, more generally, an abundance of correspondences is valuable
+Figure 16, but also every single result in the entire paper, and            in addressing several well-known drawbacks in IK solvers.
+all but one result in the appendix. The curve formulation also
+notably converged to similar solutions regardless of how the palm            9    DRAWBACKS AND LIMITATIONS
+curve was oriented, assuming the number of points comprising the             Patch transfer can fail if there exist points 𝑝 on the patch and 𝑞 on
+curve stayed the same.                                                       the axis such that 𝑑𝑀 (𝑝, 𝑞) ≠ 𝑑𝑀 ′ (𝑝 ′, 𝑞 ′ ), i.e. the geodesic distance
+   We hypothesized and verified that the curve and area formula-             between 𝑝 and 𝑞 on 𝑀 does not equal the distance between their
+tions produce similar solutions if contacts are confined to regions          corresponding points 𝑝 ′ , 𝑞 ′ on 𝑀 ′ ; Figure 17a illustrates such a
+with an implicitly defined orientation (e.g. fingers only). The failure      failure. However, the user can draw an alternate axis that yields the
+of the curve formulation to generalize to regions such as the palm,          expected results (Figure 17b).
+
+                                                                                      ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+1:14   •   Arjun S. Lakshmipathy, Nicole Feng, Yu Xi Lee, Moshe Mahler, and Nancy S. Pollard
+
+
+   Parameterization quality may also degrade for certain choices of                          Two areas of future work are to reduce the time taken to draft
+axes, for example axes with too few control points to adequately                          contacts and extend our pose drafting capabilities to both full ani-
+parameterize a patch with a complex shape, or axes that deviate                           mations and VR / AR. Libraries of contact sets could assist with the
+significantly from the general shape of the patch. In practice, our                       former; however, full prediction is a notoriously challenging prob-
+method produces reasonably robust transfers even for a highly non-                        lem which requires a more extensive exploration into learning-based
+intuitive choice of axis (inset).                                                         methods. The latter would likely require formulation of new inter-
+   Our contact model is cur-                                                              faces, as our posing tools currently do not account for items such
+rently not well-suited for grasps                                                         as interpolation, motion smoothness, or mid-air contact painting.
+that do not have sizeable areas                                                           We are excited by applications such extensions will enable.
+of contact with the target ob-
+ject as well as grasps that span                                                          10    CONCLUSION
+concavities or holes, such as the
+                                                                                          In summary, we have presented EAD artist tools which enable intu-
+teeth of a comb or the holes of
+                                                                                          itive modeling of high complexity, contact-rich manipulator-object
+a button. While possible to model the contact as a set of many small
+                                                                                          interactions through the direct manipulation of contact areas. To
+patches, patch transfer and manipulation will be more susceptible
+                                                                                          do so we proposed a novel contact model formulation centered
+to error. We also note that our optimization method, as illustrated
+                                                                                          on a log map-based parameterization computed with respect to
+by Figure 16(c), struggles when contact information is sparse, par-
+                                                                                          a user-chosen axis, which we demonstrate to be scalable to large
+ticularly in disambiguation of multiple solutions or resolution of
+                                                                                          contact regions, highly robust to the choice of axis and surface sam-
+uncanny artifacts.
+                                                                                          pling variations, and capable of providing real-time, robust, and
+   Our method of contact parameterization and transfer is not de-
+                                                                                          predictable updates in responses to edits including dragging, rota-
+signed for contact regions that belong to multiple disjoint surfaces,
+                                                                                          tion, hierarchical composition, and transferring between surfaces.
+such as a figurine with separate layers of clothing. However, trans-
+                                                                                          We have also introduced an optimization framework that is scalable
+ferring such contacts is still possible under our framework. One
+                                                                                          to high DOF manipulators through two modifications of an existing
+option is to separately parameterize and transfer each portion of the
+                                                                                          formulation. Combined, our framework provides the first direct
+contact region that belongs to a different surface. Alternatively, one
+                                                                                          and responsive means of working with contact regions, which we
+can construct a single offset surface that encloses all components
+                                                                                          demonstrate can lead to the synthesis of high quality results while
+of either the source or target surface, project the contact region
+                                                                                          allowing animators to retain full artistic control. We are confident
+to/from the offset surface, and perform contact parameterization
+                                                                                          that the foundations laid in this paper will serve as a strong basis
+and transfer between the offset surfaces. On the other hand, trans-
+                                                                                          for future studies and are hopeful that the combination of our dis-
+fer via a proxy surface often induces additional inaccuracy (see
+                                                                                          tributed Maya plugin and emphasis on practicality will spur interest
+Figure 18). Robustly handling multi-component surfaces remains a
+                                                                                          and encourage participation from the broader community in this
+challenge for future work.
+                                                                                          line of work.
+   Our solver produces locally optimal solutions only and tends
+to struggle with finding solutions which require large amounts of
+wrist movement. User study subjects expressed little concern with                         ACKNOWLEDGMENTS
+this limitation in practice since modifying the object transform or                       The authors would like to thank Helena Yang, Selena Sui, and Robin
+moving the wrist or object into a more favorable start position                           Zhang for their helpful contributions in the development of the
+required minimal effort; however, increased sensitivity to initializa-                    plugin. We would also like to acknowledge all anonymous user
+tion renders our approach more problematic in automation-focused                          study and survey subjects for their participation, and the anonymous
+settings.                                                                                 reviewers for their helpful suggestions in revising our manuscript.
+   Our current contact model also assumes manifold meshes, which                          We also thank Meta Platforms Inc. for access to the 3D scanner. This
+is needed for the log map computations and tracing geodesics.                             material is based upon work supported by the AI Research Institutes
+Strictly speaking, however, we need only require that the mesh                            program supported by NSF and USDA-NIFA under AI Institute for
+be locally manifold, rather than globally manifold. Specifically, each                    Resilient Agriculture, Award No. 2021-67021-35329 and NSF award
+point on the axis on the source mesh needs to be manifold during                          CMMI-1925130.
+contact parameterization, and the contact region on the target mesh
+must be manifold in order to reliably trace geodesics. Alternatively,                     REFERENCES
+one can perform mesh repair, or project onto/from a manifold offset                       H. Biermann, I. Martin, F. Bernardini, and D. Zorin. 2002. Cut-and-Paste Editing of
+mesh such as in Figure 18.                                                                    Multiresolution Surfaces. 21, 3 (jul 2002), 312–321. https://doi.org/10.1145/566654.
+                                                                                              566583
+   Other shortcomings involve the workflow of working with con-                           S. Brahmbhatt, C. Ham, C. C. Kemp, and J. Hays. 2019a. ContactDB: Analyzing and
+tacts. This issue was especially prevalent in non-human hands since                           Predicting Grasp Contact via Thermal Imaging. In The IEEE Conference on Computer
+                                                                                              Vision and Pattern Recognition (CVPR). https://contactdb.cc.gatech.edu
+the animator was expected to internally visualize the contact set                         S. Brahmbhatt, A. Handa, J. Hays, and D. Fox. 2019b. ContactGrasp: Functional Multi-
+without being able to replicate the pose themselves in the physical                           finger Grasp Synthesis from Contact. In 2019 IEEE/RSJ International Conference on
+world. Maintaining finger spacing during transfer proved challeng-                            Intelligent Robots and Systems (IROS).
+                                                                                          S. Brahmbhatt, C. Tang, C. D. Twigg, C. C. Kemp, and J. Hays. 2020. ContactPose: A
+ing as well, although hierarchical transfer partially combats the                             Dataset of Grasps with Object Contact and Hand Pose. In The European Conference
+problem.                                                                                      on Computer Vision (ECCV). https://contactpose.cc.gatech.edu
+
+
+ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+                                                                                             Contact Edit: Artist Tools for Intuitive Modeling of Hand-Object Interactions •        1:15
+
+
+X. Cheng, E. Huang, Y. Hou, and M. T. Mason. 2021. Contact Mode Guided Sampling-                   //doi.org/10.1109/TRO.2009.2020351
+    Based Planning for Quasistatic Dexterous Manipulation in 2D. In 2021 IEEE In-              R. M. Sanso and D. Thalmann. 1994. A Hand Control and Automatic Grasping System
+    ternational Conference on Robotics and Automation (ICRA). 6520–6526. https:                    for Synthetic Actors. Computer Graphics Forum (1994). https://doi.org/10.1111/1467-
+    //doi.org/10.1109/ICRA48506.2021.9560766                                                       8659.1330167
+S. Christen, M. Kocabas, E. Aksan, J. Hwangbo, J. Song, and O. Hilliges. 2021. D-Grasp:        R. Schmidt, C. Grimm, and B. Wyvill. 2006. Interactive Decal Compositing with Discrete
+    Physically Plausible Dynamic Grasp Synthesis for Hand-Object Interactions. arXiv               Exponential Maps. 25, 3 (jul 2006), 605–613. https://doi.org/10.1145/1141911.1141930
+    preprint arXiv:2112.03028 (2021).                                                          N. Sharp, K. Crane, et al. 2019a. geometry-central. www.geometry-central.net.
+K. Crane, C. Weischedel, and M. Wardetzky. 2017. The Heat Method for Distance                  N. Sharp, Y. Soliman, and K. Crane. 2019b. The Vector Heat Method. ACM Trans. Graph.
+    Computation. Commun. ACM 60, 11 (Oct. 2017), 90–99. https://doi.org/10.1145/                   38, 3 (2019).
+    3131280                                                                                    B. Siciliano and O. Khatib. 2007. Springer Handbook of Robotics. Springer-Verlag, Berlin,
+C. Ferrari and J. Canny. 1992. Planning optimal grasps. In Proceedings 1992 IEEE                   Heidelberg.
+    International Conference on Robotics and Automation. 2290–2295 vol.3. https://doi.         B. Smith, C. Wu, H. Wen, P. Peluse, Y. Sheikh, J. K. Hodgins, and T. Shiratori. 2020.
+    org/10.1109/ROBOT.1992.219918                                                                  Constraining Dense Hand Surface Tracking with Elasticity. 39, 6, Article 219 (nov
+A. Gehre, M. M. Bronstein, L. Kobbelt, and J. Solomon. 2018. Interactive Curve Con-                2020), 14 pages. https://doi.org/10.1145/3414685.3417768
+    strained Functional Maps. Computer Graphics Forum (2018). https://doi.org/10.              O. Taheri, N. Ghorbani, M. J. Black, and D. Tzionas. 2020. GRAB: A Dataset of Whole-
+    1111/cgf.13486                                                                                 Body Human Grasping of Objects. In European Conference on Computer Vision
+P. Grady, C. Tang, C. D. Twigg, M. Vo, S. Brahmbhatt, and C. C. Kemp. 2021. ContactOpt:            (ECCV). https://grab.is.tue.mpg.de
+    Optimizing Contact to Improve Grasps. In The IEEE Conference on Computer Vision            D. Turpin, L. Wang, E. Heiden, Y.C. Chen, M. Macklin, S. Tsogkas, S. Dickinson, and A.
+    and Pattern Recognition (CVPR). http://www.pgrady.net/contactopt/                              Garg. 2022. Grasp’D: Differentiable Contact-Rich Grasp Synthesis for Multi-Fingered
+M. Guay, M.P. Cani, and R. Ronfard. 2013. The Line of Action: An Intuitive Interface               Hands. In Computer Vision – ECCV 2022: 17th European Conference, Tel Aviv, Israel,
+    for Expressive Character Posing. ACM Trans. Graph. 32, 6, Article 205 (nov 2013),              October 23–27, 2022, Proceedings, Part VI (Tel Aviv, Israel). Springer-Verlag, Berlin,
+    8 pages. https://doi.org/10.1145/2508363.2508397                                               Heidelberg, 201–221. https://doi.org/10.1007/978-3-031-20068-7_12
+H. Hamer, J. Gall, R. Urtasun, and L. Van Gool. 2011. Data-driven animation of hand-           Y. Wu, J. Wang, Y. Zhang, S. Zhang, O. Hilliges, F. Yu, and S. Tang. 2021. SAGA:
+    object interactions. In 2011 IEEE International Conference on Automatic Face Gesture           Stochastic Whole-Body Grasping with Contact. (12 2021).
+    Recognition (FG). 360–367. https://doi.org/10.1109/FG.2011.5771426                         K. Yamane and Y. Nakamura. 2003. Natural motion animation through constraining
+P. Harish, M. Mahmudi, B. Callennec, and R. Boulic. 2016. Parallel inverse kinematics              and deconstraining at will. IEEE Transactions on visualization and computer graphics
+    for multithreaded architectures. ACM Transactions on Graphics (TOG) 35, 2 (2016),              9, 3 (2003), 352–360.
+    1–13.                                                                                      Y. Ye and C. K. Liu. 2012. Synthesis of detailed hand manipulations using contact
+C. Hazard, N.S. Pollard, and S. Coros. 2020. Automated design of robotic hands for                 sampling. ACM Trans. Graph. 31, 4 (2012), 1–10. https://doi.org/10.1145/2185520.
+    in-hand manipulation tasks. International Journal of Humanoid Robotics 17, 01 (2020),          2185537
+    1950029.                                                                                   H. Zhang, Y. Ye, T. Shiratori, and T. Komura. 2021. ManipNet: Neural Manipulation
+T. Igarashi and J. F. Hughes. 2002. Clothing Manipulation. In Proceedings of the 15th              Synthesis with a Hand-Object Spatial Representation. 40, 4, Article 121 (jul 2021),
+    Annual ACM Symposium on User Interface Software and Technology (Paris, France)                 14 pages. https://doi.org/10.1145/3450626.3459830
+    (UIST ’02). Association for Computing Machinery, New York, NY, USA, 91–100.                J. Zhao and N. I. Badler. 1994. Inverse kinematics positioning using nonlinear pro-
+    https://doi.org/10.1145/571985.571999                                                          gramming for highly articulated figures. ACM Transactions on Graphics (TOG) 13, 4
+H. Jiang, S. Liu, J. Wang, and X. Wang. 2021. Hand-Object Contact Consistency Rea-                 (1994), 313–336.
+    soning for Human Grasps Generation. In Proceedings of the International Conference         W. Zhao, J. Zhang, J. Min, and J. Chai. 2013. Robust Realtime Physics-Based Motion
+    on Computer Vision (ICCV).                                                                     Control for Human Grasping. 32, 6, Article 207 (nov 2013), 12 pages. https:
+S.G. Johnson. 2017. The NLopt nonlinear-optimization package. http://ab-initio.mit.                //doi.org/10.1145/2508363.2508412
+    edu/nlopt
+A. Lakshmipathy, D. Bauer, C. Bauer, and N. S. Pollard. 2022. Contact Transfer: A Direct,
+    User-Driven Method for Human to Robot Transfer of Grasps and Manipulations.
+    arXiv:2110.15532 [cs.RO]
+A. Lakshmipathy, D. Bauer, and N. S. Pollard. 2021. Contact Tracing: A Low Cost
+    Reconstruction Framework for Surface Contact Interpolation. In 2021 IEEE/RSJ
+    International Conference on Intelligent Robots and Systems (IROS).
+Y. Lee, S. Lee, and S.H. Lee. 2017. Multifinger interaction between remote users in
+    avatar-mediated telepresence. Computer Animation and Virtual Worlds 28 (05 2017),
+    e1778. https://doi.org/10.1002/cav.1778
+Y. Li, J. L. Fu, and N. S. Pollard. 2007. Data-Driven Grasp Synthesis Using Shape
+    Matching and Task-Based Pruning. IEEE Transactions on Visualization and Computer
+    Graphics 13, 4 (2007), 732–747. https://doi.org/10.1109/TVCG.2007.1033
+C. K. Liu. 2008. Synthesis of Interactive Hand Manipulation. In Proceedings of the 2008
+    ACM SIGGRAPH/Eurographics Symposium on Computer Animation (Dublin, Ireland)
+    (SCA ’08). Eurographics Association, Goslar, DEU, 163–171.
+J. S. B. Mitchell, D. M. Mount, and C. H. Papadimitriou. 1987. The Discrete Geodesic
+    Problem. SIAM J. Comput. 16, 4 (1987), 647–668. https://doi.org/10.1137/0216045
+    arXiv:https://doi.org/10.1137/0216045
+I. Mordatch, Z. Popović, and E. Todorov. 2012. Contact-invariant optimization for hand
+    manipulation. In Proceedings of the ACM SIGGRAPH/Eurographics symposium on
+    computer animation. 137–144.
+R. M. Murray, S. S. Sastry, and L. Zexiang. 1994. A Mathematical Introduction to Robotic
+    Manipulation (1st ed.). CRC Press, Inc., USA.
+N.S. Pollard. 1997. Parallel algorithms for synthesis of whole-hand grasps. In Proceedings
+    of International Conference on Robotics and Automation, Vol. 1. 373–378 vol.1. https:
+    //doi.org/10.1109/ROBOT.1997.620066
+N. S. Pollard and V. B. Zordan. 2005. Physically Based Grasping Control from Example.
+    In Proceedings of the 2005 ACM SIGGRAPH/Eurographics Symposium on Computer An-
+    imation (Los Angeles, California) (SCA ’05). Association for Computing Machinery,
+    New York, NY, USA, 311–318. https://doi.org/10.1145/1073368.1073413
+K. Polthier and M. Schmies. 2006. Straightest Geodesics on Polyhedral Surfaces. In
+    ACM SIGGRAPH 2006 Courses (Boston, Massachusetts) (SIGGRAPH ’06). Association
+    for Computing Machinery, New York, NY, USA, 30–38. https://doi.org/10.1145/
+    1185657.1185664
+M. A. Roa and R. Suarez. 2009. Computation of Independent Contact Regions for
+    Grasping 3-D Objects. IEEE Transactions on Robotics 25, 4 (2009), 839–850. https:
+
+
+
+                                                                                                         ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+1:16   •   Arjun S. Lakshmipathy, Nicole Feng, Yu Xi Lee, Moshe Mahler, and Nancy S. Pollard
+
+
+APPENDIX                                                                                  Output: A map E𝐴       𝑃 : 𝑃 → 𝐴 × C that maps each 𝑝𝑖 ∈ 𝑃 to a tuple
+                                                                                                     ( 𝑗, 𝑧𝑖 ) such that 𝑎 𝑗 is the point on 𝐴 closest to 𝑝𝑖 , |𝑧𝑖 | is
+A PSEUDOCODE                                                                                         the geodesic distance between 𝑝𝑖 and 𝑎 𝑗 , and arg(𝑧𝑖 ) is the
+                                                                                                     direction at which a geodesic must leave 𝑎 𝑗 to arrive at 𝑝𝑖 ,
+We assume the following atomic functions:
+                                                                                                     expressed in the tangent space of 𝑎 𝑗 .
+       • ExactGeodesic(𝑝, 𝑞) – computes the exact discrete geodesic                        1: ⊲Compute closest point on 𝐴 for each point in 𝑃
+         between two barycentric points 𝑝 and 𝑞 on the same triangle                       2: C𝑃 ← ClosestPoints(𝑃, 𝐴)
+         mesh 𝑀. Our plugin uses MMP.                                                      3: for 𝑝𝑖 ∈ 𝑃 do
+       • InitialDirection(𝑔) – returns the initial direction of a geo-                     4:     𝑗 ← C𝑃 [𝑖]                                 ⊲index of closest point
+         desic 𝑔 in the tangent space of its origin point, expressed as a                  5:    𝑎 𝑗 ← 𝐴[ 𝑗]                             ⊲get the closest point on 𝐴
+         complex number.                                                                   6:    ℎ𝑖 ← ExactGeodesic(𝑎 𝑗 , 𝑝𝑖 )
+       • EndingDirection(𝑔) – returns the ending direction of a ge-                        7:    𝑟𝑖 ← Length(ℎ𝑖 )                       ⊲get distance from 𝑎 𝑗 to 𝑝𝑖
+         odesic 𝑔 in the tangent space of its ending point, expressed                      8:     ⊲Compute direction in tangent space of 𝑎 𝑗
+         as a complex number.                                                              9:    𝜃𝑖 ← InitialDirection(ℎ𝑖 )
+       • TraceGeodesic(𝑝, 𝑧) – trace a geodesic starting from a barycen-                  10:     ⊲Compute direction relative to the tangent direction of 𝐴
+         tric point 𝑝, along a direction and distance specified by the                    11:    𝜃𝑖 ← 𝜃𝑖 /T𝐴 [ 𝑗]
+         complex number 𝑧.                                                                12:     ⊲Encode distance & direction as a complex number
+       • ClosestPoints(𝑃, 𝐴) – computes the closest point 𝑎 𝑗 ∈ 𝐴                         13:    𝑧𝑖 ← 𝑟𝑖 𝑒 𝑖𝜃𝑖
+         to each point in 𝑝𝑖 ∈ 𝑃, returning a vector C𝑃 such that                         14:     E𝐴𝑃 [𝑝𝑖 ] ← ( 𝑗, 𝑧𝑖 )
+         C𝑃 [𝑖] = 𝑗. Our plugin uses the Vector Heat Method [Sharp
+                                                                                           15: return E𝐴
+         et al. 2019b].                                                                                𝑃
+
+
+
+Algorithm 1 ParameterizeAxis(𝐴)
+                                                                                          Algorithm 3 ReconstructAxis(Φ𝐴 , L𝐴 , 𝑎 1′ , 𝑡 1′ )
+
+Input: An array 𝐴 = [𝑎 1, . . . , 𝑎𝑚 ] of barycentric points on some
+          triangle mesh 𝑀.                                                                Input: A vector Φ𝐴 ∈ C𝑚 where Φ𝐴 [𝑖] = 𝜙𝑖 , the turning angle
+Output: A vector Φ𝐴 ∈ C𝑚 where Φ𝐴 [𝑖] = 𝜙𝑖 , the turning angle at                                    at 𝑎𝑖 ∈ 𝐴; a vector L𝐴 ∈ R𝑚 containing the lengths of the
+            𝑎𝑖 ; a vector L𝐴 ∈ R𝑚 where L𝐴 [𝑖] is the geodesic distance                              geodesic segments comprising the same axis 𝐴; an initial
+            between 𝑎𝑖 and 𝑎𝑖+1 ; and a vector T𝐴 ∈ C𝑚 where T𝐴 [𝑖] = 𝑡𝑖                             barycentric point 𝑎 1′ on some target triangle mesh 𝑀2 ; and
+            is the “tangent direction” at 𝑎𝑖 .                                                       an initial direction 𝑡 1′ as a unit-magnitude complex number.
+  1: Φ𝐴 , L𝐴 , T𝐴 ← 0𝑚                             ⊲initialize to length 𝑚                Output: An array 𝐴 ′ = [𝑎 1′ , . . . , 𝑎𝑚  ′ ] of barycentric points on 𝑀 ;
+                                                                                                                                                                         2
+  2: 𝑠𝑖 ← 0                ⊲track the direction of the incoming geodesic                                and a vector T𝐴 ∈ C whose 𝑖th element is the “tangent
+                                                                                                                            ′
+                                                                                                                                 𝑚
+  3: for 𝑖 = 1 to 𝑚 − 1 do                                                                              direction” at 𝑎𝑖′ .
+  4:     𝑔𝑖 ← ExactGeodesic(𝑎𝑖 , 𝑎𝑖+1 )                                                            ′
+                                                                                            1: 𝐴 ← []                                          ⊲initialize empty array
+  5:     𝑡𝑖 ← InitialDirection(𝑔𝑖 ) ⊲tangent direction of 𝐴 at 𝑎𝑖                           2: T𝐴′ ← 0𝑚                                       ⊲initialize empty vector
+  6:     𝑠𝑖 ← EndingDirection(𝑔𝑖 )                                                          3: ⊲Place the first two points of 𝐴 ′ .
+  7:     L𝐴 [𝑖] ← Length(𝑔𝑖 )                                                               4: Append(𝐴 ′, 𝑎 1′ )                            ⊲add the first point of 𝐴 ′
+  8:     T𝐴 [𝑖] ← 𝑡𝑖                                                                        5: 𝑧 ← L𝐴 [1]𝑡 1   ′    ⊲form distance & direction for geodesic tracing
+  9:     if 𝑖 > 1 then                                                                      6: 𝑔1′ ← TraceGeodesic(𝑎 1′ , 𝑧)
+ 10:          ⊲Compute turning angle at interior points 𝑎𝑖                                  7: 𝑎 2′ ← EndingPoint(𝑔1′ )
+ 11:          Φ𝐴 [𝑖] ← 𝑡𝑖 /𝑠𝑖                                                               8: Append(𝐴 ′, 𝑎 2′ )                          ⊲add the second point of 𝐴 ′
+ 12: ⊲Special case for defining the tangent direction at the endpoint.                      9: T𝐴′ [1] ← 𝑡 1  ′                                   ⊲record axis tangent
+ 13: T𝐴 [𝑚] ← 𝑠𝑖                                                                           10: ⊲Record ending direction of 𝑔1′ at 𝑎 2
+ 14: return Φ𝐴 , L𝐴 , T𝐴                                                                   11: 𝑠𝑖 ← EndingDirection(𝑔1′ )
+                                                                                           12: ⊲Trace the rest of 𝐴 ′ .
+                                                                                           13: for 𝑖 = 2 to 𝑚 − 1 do
+                                                                                           14:       ⊲Negate turning angle to get mirror image of 𝐴
+Algorithm 2 ParameterizePatch(𝑃, 𝐴, T𝐴 )                                                   15:       𝜙𝑖′ ← Φ𝐴 [𝑖]
+                                                                                           16:       ⊲Form distance & direction for geodesic tracing
+                                                                                           17:       𝑧 ← L𝐴 [𝑖] ∗ 𝑠𝑖 ∗ 𝜙𝑖′
+Input: A set 𝑃 = {𝑝 1, . . . , 𝑝𝑛 } of barycentric points on some triangle                 18:       𝑔𝑖′ ← TraceGeodesic(𝐴 ′ [𝑖], 𝑧)
+                                                                                                       ′ ← EndingPoint(𝑔 ′ )
+       mesh 𝑀1 ; an array 𝐴 = [𝑎 1, . . . , 𝑎𝑚 ] of barycentric points                     19:       𝑎𝑖+1                         𝑖
+       on the same mesh 𝑀1 ; and a complex vector T𝐴 ∈ C𝑚                                  20:       Append(𝐴 ′, 𝑎𝑖+1
+                                                                                                                    ′ )                      ⊲add the next point of 𝐴 ′
+       representing the tangents of 𝐴.                                                     21:       T𝐴′ [𝑖] ← InitialDirection(𝑔𝑖 )     ′        ⊲record axis tangent
+
+ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+                                                                                 Contact Edit: Artist Tools for Intuitive Modeling of Hand-Object Interactions •    1:17
+
+
+22:     ⊲Record ending direction of 𝑔𝑖 at 𝑎𝑖+1                                    Table 3. More detailed breakdowns of usage times of our plugin vs. existing
+23:     𝑠𝑖 ← EndingDirection(𝑔𝑖′ )                                                tooling per subject
+
+24: return 𝐴 ′, T𝐴′
+                                                                                                               Plugin Usage Results
+                                                                                                                     Usage Time     Poses Created
+                                                                                                                       (Plugin /    (Plugin Only /
+                                                                                               Subject #
+                                                                                                                        Default     Default Tooling
+Algorithm 4 ReconstructPatch(𝐴 ′, T𝐴′ , 𝑃, E𝐴
+                                            𝑃)                                                                         Tooling)      Only / Both)
+                                                                                                                     29 mins / 13
+                                                                                                    1                                  0/0/3
+                                                                                                                         mins
+Input: A set 𝑃 = {𝑝 1, . . . , 𝑝𝑛 } of barycentric points on some triangle                                           39 mins / 14
+        mesh 𝑀1 , and its parameterization E𝐴                                                       2                                  0/0/3
+                                                      𝑃 with respect to an                                               mins
+        axis 𝐴; a transferred axis 𝐴 ′ corresponding to 𝐴, and its                                                   20 mins / 17
+        tangents T𝐴′ on some target triangle mesh 𝑀2 .                                              3                                  0/2/6
+                                                                                                                         mins
+Output: A set 𝑃 ′ = {𝑝 1′ , . . . , 𝑝𝑛′ } of barycentric points on the target                                         22 mins / 8
+           triangle mesh 𝑀2 .                                                                       4                                  1/0/2
+                                                                                                                         mins
+ 1: 𝑃 ′ ← {}                                           ⊲initialize empty set                                          28 mins / 0
+ 2: for 𝑝𝑖 ∈ 𝑃 do                                                                                   5                                  3/0/0
+                                                                                                                         mins
+ 3:     ( 𝑗, 𝑧𝑖 ) ← E𝐴
+                     𝑃 [𝑝𝑖 ]        ⊲get info from patch parameterization
+ 4:     𝑡 𝑗 ← T𝐴′ [ 𝑗]                          ⊲get tangent direction at 𝑎 ′𝑗
+ 5:     𝑧𝑗 ← 𝑧𝑗            ⊲negate angle so 𝑃 ′ is the mirror image of 𝑃          “stall" events are omitted. Subjects averaged between 4.625 min-
+ 6:     𝑧 ← 𝑧𝑖 /𝑡 𝑗 ⊲take direction relative to tangent direction of 𝐴 ′          utes and 17.667 minutes per pose, with Subject 3 being the fastest
+ 7:     𝑝𝑖′ ← TraceGeodesic(𝐴 ′ [ 𝑗], 𝑧)              ⊲trace geodesic on 𝑀2       and 2 the slowest. All subjects spent more time using the plugin
+ 8:     Insert(𝑃 ′, 𝑝𝑖′ )           ⊲record where the geodesic ended as 𝑝𝑖′       than existing tooling, albeit for different reasons (e.g. experimenta-
+                                                                                  tion of capabilities, fine grained contact adjustment, creating and
+ 9: return 𝑃 ′
+                                                                                  destroying contacts at different locations, etc.).
+                                                                                     We examine subject 3 for an approximate tooling efficiency com-
+                                                                                  parison. Subject 3 largely used the tool as a “coarse solver" by ex-
+                                                                                  ploiting a recurring set of contacts. The subject avoided creating
+Algorithm 5 TransferPatch(𝑃, 𝐴, 𝑎 1′ , 𝑡 1′ )                                     new contacts per pose, and instead kept returning to a saved de-
+                                                                                  fault set. The subject transferred contacts to the object, computed
+                                                                                  a coarse pose, and then used manual tooling to tweak the coarse
+Input: A set 𝑃 = {𝑝 1, . . . , 𝑝𝑛 } of barycentric points on some tri-            estimate into the final pose. The subject required approximately
+        angle mesh 𝑀1 representing the source patch; an array                     an equal amount of time creating each pose using both our plugin
+        𝐴 = [𝑎 1, . . . , 𝑎𝑚 ] of barycentric points also on 𝑀1 repre-            in combination with existing FK posing tools and existing posing
+        senting a user-drawn axis; an initial point 𝑎 1′ on some target           tools only; however, we found the plugin-augmented poses to be
+        mesh 𝑀2 ; an initial direction 𝑡 1′ as a unit-magnitude complex           substantially higher quality. Therefore, we argue that our tool in
+        number.                                                                   its current state can be considered valuable not necessarily for raw
+Output: A set 𝑃 ′ = {𝑝 1′ , . . . , 𝑝𝑛′ } of barycentric points on 𝑀2 , rep-      throughput speed, but rather, as validated by qualitative assessment
+          resenting the mirror image of an approximately-isometric                results, for its impact on quality.
+          embedding of the source patch into 𝑀2 .
+ 1: (Φ𝐴 , L𝐴 , T𝐴 ) ← ParameterizeAxis(𝐴)                                          C    SUBJECT-GENERATED RESULTS
+ 2: E𝐴 ← ParameterizePatch(𝑃, 𝐴, T𝐴 )                                             The remainder of this document contains images of poses generated
+     𝑃
+ 3: 𝐴 ′ ← ReconstructAxis(Φ𝐴 , L𝐴 , 𝑎 1′ , 𝑡 1′ )     ⊲transfer axis to 𝑀2        by user study subjects and distributed online during qualitative
+ 4: 𝑃 ′ ← ReconstructPatch(𝐴 ′, T𝐴′ , E𝐴 ) ⊲transfer patch to 𝑀2
+                                                𝑃
+                                                                                  assessments. Corresponding asterisk colors indicate paired A/B
+ 5: return 𝑃 ′                                                                    images in the qualitative assessment survey. Survey participants
+                                                                                  were asked to select between the two paired images in each category
+                                                                                  outlined in Section 7.2. An example question prompt is illustrated
+                                                                                  in Figure 21.
+B ADDITIONAL USER STUDY METRICS
+Table 3 tabulates the usage metrics of our plugin by subject. Times
+reported only account for “useful" work done by the subject in pro-
+gression towards a final pose result. Default tooling usage is largely
+comprised of adjusting hand joints - time spent adjusting object
+transforms are generally negligible. Time spent reading documenta-
+tion, asking questions, drafting intermediate poses, and any other
+
+                                                                                            ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+1:18   •   Arjun S. Lakshmipathy, Nicole Feng, Yu Xi Lee, Moshe Mahler, and Nancy S. Pollard
+
+
+
+
+                                                  *                                                    *                                         *
+
+                                        *                                                           * *
+                                                 *                                                          *                                    *
+
+                                                 *                                             *
+                         Fig. 19. Subject results selected for distribution in qualitative studies using our plugin in a substantial capacity.   *
+ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+                                                             Contact Edit: Artist Tools for Intuitive Modeling of Hand-Object Interactions •    1:19
+
+
+
+
+                  *                                               *                                                 *
+     *                                                                   *                                                  *
+                         *                                                *                                                      *
+                         *                                                *                                                      *
+Fig. 20. Comparison pose results distributed in the qualitative studies survey generated using fully manual FK tooling.
+
+
+
+
+                                                                        ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+1:20   •   Arjun S. Lakshmipathy, Nicole Feng, Yu Xi Lee, Moshe Mahler, and Nancy S. Pollard
+
+
+
+
+                       Fig. 21. Example qualitative assessment survey question, where the highlighted red box indicates subject selection.
+
+ACM Trans. Graph., Vol. 42, No. 4, Article 1. Publication date: August 2023.
+               1
+               2
+                                         Contact Edit: Artist Tools for Intuitive Modeling of Hand-Object                                                                                                                     58
+                                                                                                                                                                                                                              59
+               3                         Interactions - Supplemental Document                                                                                                                                                 60
+               4                                                                                                                                                                                                              61
+               5
+                                         ANONYMOUS AUTHOR(S)                                                                                                                                                                  62
+               6                                                                                                                                                                                                              63
+               7
+                                         SUBMISSION ID: 244                                                                                                                                                                   64
+               8                         ACM Reference Format:                                                                         11:        Φ𝐴 [𝑖] ← 𝑡𝑖 /𝑠𝑖                                                             65
+               9                         Anonymous Author(s). 2022. Contact Edit: Artist Tools for Intuitive Modeling                  12: ⊲Special case for defining the tangent direction at the endpoint.                  66
+               10
+                                         of Hand-Object Interactions - Supplemental Document. 1, 1 (May 2022),                         13: T𝐴 [𝑚] ← 𝑠𝑖                                                                        67
+                                         5 pages. https://doi.org/10.1145/nnnnnnn.nnnnnnn
+               11                                                                                                                      14: return Φ𝐴 , L𝐴 , T𝐴                                                                68
+               12                                                                                                                                                                                                             69
+arXiv:2305.02051v3 [cs.GR] 18 May 2023
+
+
+
+
+                                         A     PSEUDOCODE
+               13                                                                                                                      Algorithm 2 ParameterizePatch(𝑃, 𝐴, T𝐴 )                                               70
+               14                        We assume the following atomic functions:                                                                                                                                            71
+                                                                                                                                       Input: A set 𝑃 = {𝑝 1, . . . , 𝑝𝑛 } of barycentric points on some triangle
+               15                             • ExactGeodesic(𝑝, 𝑞) – computes the exact discrete geodesic                                      mesh 𝑀1 ; an array 𝐴 = [𝑎 1, . . . , 𝑎𝑚 ] of barycentric points
+                                                                                                                                                                                                                              72
+               16                               between two barycentric points 𝑝 and 𝑞 on the same triangle                                     on the same mesh 𝑀1 ; and a complex vector T𝐴 ∈ C𝑚
+                                                                                                                                                                                                                              73
+               17                               mesh 𝑀. Our plugin uses MMP.                                                                    representing the tangents of 𝐴.
+                                                                                                                                                                                                                              74
+               18                             • InitialDirection(𝑔) – returns the initial direction of a geo-                                                                                                                 75
+                                                                                                                                       Output: A map E𝐴        𝑃 : 𝑃 → 𝐴 × C that maps each 𝑝𝑖 ∈ 𝑃 to a tuple
+               19                               desic 𝑔 in the tangent space of its origin point, expressed as a                                                                                                              76
+                                                                                                                                                   ( 𝑗, 𝑧𝑖 ) such that 𝑎 𝑗 is the point on 𝐴 closest to 𝑝𝑖 , |𝑧𝑖 | is
+               20                               complex number.                                                                                                                                                               77
+                                                                                                                                                   the geodesic distance between 𝑝𝑖 and 𝑎 𝑗 , and arg(𝑧𝑖 ) is the
+               21                             • EndingDirection(𝑔) – returns the ending direction of a ge-                                                                                                                    78
+                                                                                                                                                   direction at which a geodesic must leave 𝑎 𝑗 to arrive at 𝑝𝑖 ,
+               22                               odesic 𝑔 in the tangent space of its ending point, expressed                                                                                                                  79
+                                                                                                                                                   expressed in the tangent space of 𝑎 𝑗 .
+               23                               as a complex number.                                                                                                                                                          80
+                                                                                                                                         1: ⊲Compute closest point on 𝐴 for each point in 𝑃
+               24                             • TraceGeodesic(𝑝, 𝑧) – trace a geodesic starting from a barycen-                                                                                                               81
+                                                                                                                                         2: C𝑃 ← ClosestPoints(𝑃, 𝐴)
+               25                               tric point 𝑝, along a direction and distance specified by the                                                                                                                 82
+                                                                                                                                         3: for 𝑝𝑖 ∈ 𝑃 do
+               26                               complex number 𝑧.                                                                                                                                                             83
+                                                                                                                                         4:     𝑗 ← C𝑃 [𝑖]                                 ⊲index of closest point
+               27                             • ClosestPoints(𝑃, 𝐴) – computes the closest point 𝑎 𝑗 ∈ 𝐴                                                                                                                      84
+                                                                                                                                         5:    𝑎 𝑗 ← 𝐴[ 𝑗]                             ⊲get the closest point on 𝐴
+               28                               to each point in 𝑝𝑖 ∈ 𝑃, returning a vector C𝑃 such that                                                                                                                      85
+                                                                                                                                         6:    ℎ𝑖 ← ExactGeodesic(𝑎 𝑗 , 𝑝𝑖 )
+               29                               C𝑃 [𝑖] = 𝑗. Our plugin uses ([?].)                                                                                                                                            86
+               30
+                                                                                                                                         7:    𝑟𝑖 ← Length(ℎ𝑖 )                       ⊲get distance from 𝑎 𝑗 to 𝑝𝑖            87
+                                                                                                                                         8:     ⊲Compute direction in tangent space of 𝑎 𝑗
+               31
+                                         Algorithm 1 ParameterizeAxis(𝐴)                                                                                                                                                      88
+               32
+                                                                                                                                         9:    𝜃𝑖 ← InitialDirection(ℎ𝑖 )                                                     89
+               33
+                                         Input: An array 𝐴 = [𝑎 1, . . . , 𝑎𝑚 ] of barycentric points on some                           10:     ⊲Compute direction relative to the tangent direction of 𝐴                     90
+               34
+                                                   triangle mesh 𝑀.                                                                     11:    𝜃𝑖 ← 𝜃𝑖 /T𝐴 [ 𝑗]                                                               91
+               35
+                                         Output: A vector Φ𝐴 ∈ C𝑚 where Φ𝐴 [𝑖] = 𝜙𝑖 , the turning angle at                              12:     ⊲Encode distance & direction as a complex number                              92
+               36
+                                                     𝑎𝑖 ; a vector L𝐴 ∈ R𝑚 where L𝐴 [𝑖] is the geodesic distance                        13:    𝑧𝑖 ← 𝑟𝑖 𝑒 𝑖𝜃𝑖                                                                  93
+                                                     between 𝑎𝑖 and 𝑎𝑖+1 ; and a vector T𝐴 ∈ C𝑚 where T𝐴 [𝑖] = 𝑡𝑖                       14:     E𝐴
+               37                                                                                                                                 𝑃 [𝑝𝑖 ] ← ( 𝑗, 𝑧𝑖 )                                                         94
+                                                     is the “tangent direction” at 𝑎𝑖 .
+               38                                                                                                                      15: return E𝐴                                                                          95
+                                           1: Φ𝐴 , L𝐴 , T𝐴 ← 0𝑚                             ⊲initialize to length 𝑚                                𝑃
+               39                                                                                                                                                                                                             96
+                                           2: 𝑠𝑖 ← 0                ⊲track the direction of the incoming geodesic
+               40
+                                           3: for 𝑖 = 1 to 𝑚 − 1 do
+                                                                                                                                       Algorithm 3 ReconstructAxis(Φ𝐴 , L𝐴 , 𝑎 1′ , 𝑡 1′ )                                    97
+               41                                                                                                                                                                                                             98
+               42
+                                           4:     𝑔𝑖 ← ExactGeodesic(𝑎𝑖 , 𝑎𝑖+1 )                                                       Input: A vector Φ𝐴 ∈ C𝑚 where Φ𝐴 [𝑖] = 𝜙𝑖 , the turning angle                          99
+               43
+                                           5:     𝑡𝑖 ← InitialDirection(𝑔𝑖 ) ⊲tangent direction of 𝐴 at 𝑎𝑖                                    at 𝑎𝑖 ∈ 𝐴; a vector L𝐴 ∈ R𝑚 containing the lengths of the                       100
+               44
+                                           6:     𝑠𝑖 ← EndingDirection(𝑔𝑖 )                                                                      geodesic segments comprising the same axis 𝐴; an initial                     101
+               45
+                                           7:     L𝐴 [𝑖] ← Length(𝑔𝑖 )                                                                           barycentric point 𝑎 1′ on some target triangle mesh 𝑀2 ; and                 102
+               46
+                                           8:     T𝐴 [𝑖] ← 𝑡𝑖                                                                                    an initial direction 𝑡 1′ as a unit-magnitude complex number.                103
+               47
+                                           9:     if 𝑖 > 1 then                                                                        Output: An array 𝐴 ′ = [𝑎 1′ , . . . , 𝑎𝑚 ′ ] of barycentric points on 𝑀 ;
+                                                                                                                                                                                                                     2        104
+               48
+                                          10:          ⊲Compute turning angle at interior points 𝑎𝑖                                               and a vector T𝐴′ ∈ C𝑚 whose 𝑖th element is the “tangent                     105
+               49                                                                                                                                 direction” at 𝑎𝑖′ .                                                         106
+                                         Permission to make digital or hard copies of all or part of this work for personal or                 ′
+                                                                                                                                        1: 𝐴 ← []                                         ⊲initialize empty array
+               50                        classroom use is granted without fee provided that copies are not made or distributed                                                                                                107
+               51                        for profit or commercial advantage and that copies bear this notice and the full citation      2: T𝐴′ ← 0𝑚                                       ⊲initialize empty vector            108
+               52
+                                         on the first page. Copyrights for components of this work owned by others than ACM             3: ⊲Place the first two points of 𝐴 ′ .                                               109
+                                         must be honored. Abstracting with credit is permitted. To copy otherwise, or republish,        4: Append(𝐴 ′, 𝑎 1′ )                            ⊲add the first point of 𝐴 ′
+               53                        to post on servers or to redistribute to lists, requires prior specific permission and/or a                                                                                          110
+                                                                                                                                        5: 𝑧 ← L𝐴 [1]𝑡 1  ′     ⊲form distance & direction for geodesic tracing
+               54                        fee. Request permissions from permissions@acm.org.                                                                                                                                   111
+               55
+                                         © 2022 Association for Computing Machinery.                                                    6: 𝑔1′ ← TraceGeodesic(𝑎 1′ , 𝑧)                                                      112
+                                         XXXX-XXXX/2022/5-ART $15.00
+               56                                                                                                                       7: 𝑎 2′ ← EndingPoint(𝑔1′ )                                                           113
+                                         https://doi.org/10.1145/nnnnnnn.nnnnnnn
+               57                                                                                                                                                                                                             114
+
+                                         Submission ID: 244. 2023-05-19 01:15. Page 1 of 1–5.                                                                        , Vol. 1, No. 1, Article . Publication date: May 2022.
+      2 •    Anon. Submission Id: 244
+
+
+115    8: Append(𝐴 ′, 𝑎 2′ )                     ⊲add the second point of 𝐴 ′                                   Plugin Usage Results                                       172
+116    9: T𝐴′ [1] ← 𝑡 1′                                ⊲record axis tangent                                          Usage Time     Poses Created                         173
+117   10: ⊲Record ending direction of 𝑔1′ at 𝑎 2                                                                        (Plugin /    (Plugin Only /                        174
+                                                                                                  Subject #
+118   11: 𝑠𝑖 ← EndingDirection(𝑔1′ )                                                                                     Default     Default Tooling                       175
+119   12: ⊲Trace the rest of 𝐴 ′ .                                                                                      Tooling)      Only / Both)                         176
+120   13: for 𝑖 = 2 to 𝑚 − 1 do                                                                                       29 mins / 13                                         177
+                                                                                                       1                                0/0/3
+121   14:       ⊲Negate turning angle to get mirror image of 𝐴                                                            mins                                             178
+122   15:       𝜙𝑖′ ← Φ𝐴 [𝑖]                                                                                          39 mins / 14                                         179
+                                                                                                       2                                0/0/3
+123   16:       ⊲Form distance & direction for geodesic tracing                                                           mins                                             180
+124   17:       𝑧 ← L𝐴 [𝑖] ∗ 𝑠𝑖 ∗ 𝜙𝑖′                                                                                 20 mins / 17                                         181
+                                                                                                       3                                0/2/6
+125   18:       𝑔𝑖′ ← TraceGeodesic(𝐴 ′ [𝑖], 𝑧)                                                                           mins                                             182
+126   19:         ′ ← EndingPoint(𝑔 ′ )
+                𝑎𝑖+1                                                                                                   22 mins / 8                                         183
+                                        𝑖                                                              4                                1/0/2
+127   20:       Append(𝐴 ′, 𝑎𝑖+1
+                              ′ )                   ⊲add the next point of 𝐴 ′                                            mins                                             184
+128   21:       T𝐴 [𝑖] ← InitialDirection(𝑔𝑖 )  ′       ⊲record axis tangent                                           28 mins / 0                                         185
+                                                                                                       5                                3/0/0
+                    ′
+129   22:       ⊲Record ending direction of 𝑔𝑖 at 𝑎𝑖+1                                                                    mins                                             186
+130   23:       𝑠𝑖 ← EndingDirection(𝑔𝑖′ )                                             Table 1. More detailed breakdowns of usage times of our plugin vs. existing         187
+131                                                                                    tooling per subject                                                                 188
+      24: return 𝐴 ′, T𝐴′
+132                                                                                                                                                                        189
+133                                                                                                                                                                        190
+134
+      Algorithm 4 ReconstructPatch(𝐴 ′, T𝐴′ , 𝑃, E𝐴
+                                                  𝑃)                                                                                                                       191
+135   Input: A set 𝑃 = {𝑝 1, . . . , 𝑝𝑛 } of barycentric points on some triangle       B    ADDITIONAL USER STUDY METRICS                                                  192
+136           mesh 𝑀1 , and its parameterization E𝐴         𝑃 with respect to an
+                                                                                       Table 1 tabulates the usage metrics of our plugin by subject. Times                 193
+137           axis 𝐴; a transferred axis 𝐴 ′ corresponding to 𝐴, and its               reported only account for “useful" work done by the subject in pro-                 194
+138           tangents T𝐴′ on some target triangle mesh 𝑀2 .                           gression towards a final pose result. Default tooling usage is largely              195
+139   Output: A set 𝑃 ′ = {𝑝 1′ , . . . , 𝑝𝑛′ } of barycentric points on the target    comprised of adjusting hand joints - time spent adjusting object                    196
+140              triangle mesh 𝑀2 .                                                    transforms are generally negligible. Time spent reading documenta-                  197
+141    1: 𝑃 ′ ← {}                                           ⊲initialize empty set     tion, asking questions, drafting intermediate poses, and any other                  198
+142    2: for 𝑝𝑖 ∈ 𝑃 do                                                                “stall" events are omitted. Subjects averaged between 4.625 min-                    199
+143    3:     ( 𝑗, 𝑧𝑖 ) ← E𝐴              ⊲get info from patch parameterization        utes and 17.667 minutes per pose, with Subject 3 being the fastest                  200
+                           𝑃 [𝑝𝑖 ]
+144    4:     𝑡 𝑗 ← T𝐴′ [ 𝑗]                          ⊲get tangent direction at 𝑎 ′𝑗   and 2 the slowest. All subjects spent more time using the plugin                    201
+145
+       5:     𝑧𝑗 ← 𝑧𝑗            ⊲negate angle so 𝑃 ′ is the mirror image of 𝑃         than existing tooling, albeit for different reasons (e.g. experimenta-              202
+146
+       6:     𝑧 ← 𝑧𝑖 /𝑡 𝑗 ⊲take direction relative to tangent direction of 𝐴 ′         tion of capabilities, fine grained contact adjustment, creating and                 203
+147
+       7:     𝑝𝑖′ ← TraceGeodesic(𝐴 ′ [ 𝑗], 𝑧)              ⊲trace geodesic on 𝑀2      destroying contacts at different locations, etc.).                                  204
+148
+       8:     Insert(𝑃 ′, 𝑝𝑖′ )           ⊲record where the geodesic ended as 𝑝𝑖′         We examine subject 3 for an approximate tooling efficiency com-                  205
+149                                                                                    parison. Subject 3 largely used the tool as a “coarse solver" by ex-                206
+        9: return 𝑃 ′
+150                                                                                    ploiting a recurring set of contacts. The subject avoided creating                  207
+151                                                                                    new contacts per pose, and instead kept returning to a saved de-                    208
+152   Algorithm 5 TransferPatch(𝑃, 𝐴, 𝑎 1′ , 𝑡 1′ )                                    fault set. The subject transferred contacts to the object, computed                 209
+153   Input: A set 𝑃 = {𝑝 1, . . . , 𝑝𝑛 } of barycentric points on some tri-           a coarse pose, and then used manual tooling to tweak the coarse                     210
+154           angle mesh 𝑀1 representing the source patch; an array                    estimate into the final pose. The subject required approximately                    211
+155           𝐴 = [𝑎 1, . . . , 𝑎𝑚 ] of barycentric points also on 𝑀1 repre-           an equal amount of time creating each pose using both our plugin                    212
+156           senting a user-drawn axis; an initial point 𝑎 1′ on some target          in combination with existing FK posing tools and existing posing                    213
+157           mesh 𝑀2 ; an initial direction 𝑡 1′ as a unit-magnitude complex          tools only; however, we found the plugin-augmented poses to be                      214
+158
+              number.                                                                  substantially higher quality. Therefore, we argue that our tool in                  215
+159
+      Output: A set 𝑃 ′ = {𝑝 1′ , . . . , 𝑝𝑛′ } of barycentric points on 𝑀2 , rep-     its current state can be considered valuable not necessarily for raw                216
+160
+                resenting the mirror image of an approximately-isometric               throughput speed, but rather, as validated by qualitative assessment                217
+161
+                embedding of the source patch into 𝑀2 .                                results, for its impact on quality.                                                 218
+162
+       1: (Φ𝐴 , L𝐴 , T𝐴 ) ← ParameterizeAxis(𝐴)                                                                                                                            219
+163
+       2: E𝐴 ← ParameterizePatch(𝑃, 𝐴, T𝐴 )
+                                                                                       C    SUBJECT-GENERATED RESULTS                                                      220
+           𝑃
+164
+       3: 𝐴 ′ ← ReconstructAxis(Φ𝐴 , L𝐴 , 𝑎 1′ , 𝑡 1′ )     ⊲transfer axis to 𝑀2       The remainder of this document contains images of poses generated                   221
+165
+       4: 𝑃 ′ ← ReconstructPatch(𝐴 ′, T𝐴′ , E𝐴 ) ⊲transfer patch to 𝑀2                 by user study subjects and distributed online during qualitative                    222
+166
+       5: return 𝑃 ′
+                                                      𝑃
+                                                                                       assessments. Corresponding asterisk colors indicate paired A/B                      223
+167                                                                                    images in the qualitative assessment survey. Survey participants                    224
+168                                                                                    were asked to select between the two paired images in each category                 225
+169                                                                                    outlined in Section 7.2. An example question prompt is illustrated                  226
+170                                                                                    in Figure 3.                                                                        227
+171                                                                                                                                                                        228
+
+      , Vol. 1, No. 1, Article . Publication date: May 2022.                                                        Submission ID: 244. 2023-05-19 01:15. Page 2 of 1–5.
+                                                                    Contact Edit: Artist Tools for Intuitive Modeling of Hand-Object Interactions - Supplemental Document • 3
+
+
+
+
+                                                        *                                                    *                                                   *
+229                                                                                                                                                                                   286
+230                                                                                                                                                                                   287
+231                                                                                                                                                                                   288
+232                                                                                                                                                                                   289
+233                                                                                                                                                                                   290
+234                                                                                                                                                                                   291
+235                                                                                                                                                                                   292
+236                                                                                                                                                                                   293
+237                                                                                                                                                                                   294
+238                                                                                                                                                                                   295
+239                                                                                                                                                                                   296
+240                                                                                                                                                                                   297
+241                                                                                                                                                                                   298
+242                                                                                                                                                                                   299
+
+
+
+
+                                              *                                                           * *
+243                                                                                                                                                                                   300
+244                                                                                                                                                                                   301
+245                                                                                                                                                                                   302
+246                                                                                                                                                                                   303
+247                                                                                                                                                                                   304
+248                                                                                                                                                                                   305
+249                                                                                                                                                                                   306
+250                                                                                                                                                                                   307
+251                                                                                                                                                                                   308
+252                                                                                                                                                                                   309
+253                                                                                                                                                                                   310
+254                                                                                                                                                                                   311
+255                                                                                                                                                                                   312
+256                                                                                                                                                                                   313
+
+
+
+
+                                                       *                                                          *                                               *
+257                                                                                                                                                                                   314
+258                                                                                                                                                                                   315
+259                                                                                                                                                                                   316
+260                                                                                                                                                                                   317
+261                                                                                                                                                                                   318
+262                                                                                                                                                                                   319
+263                                                                                                                                                                                   320
+264                                                                                                                                                                                   321
+265                                                                                                                                                                                   322
+266                                                                                                                                                                                   323
+267                                                                                                                                                                                   324
+268                                                                                                                                                                                   325
+269                                                                                                                                                                                   326
+270                                                                                                                                                                                   327
+271                                                                                                                                                                                   328
+272                                                                                                                                                                                   329
+273                                                                                                                                                                                   330
+274                                                                                                                                                                                   331
+275                                                                                                                                                                                   332
+276                                                                                                                                                                                   333
+
+
+
+
+                                                       *                                         *                                                                *
+277                                                                                                                                                                                   334
+278                                                                                                                                                                                   335
+279                                                                                                                                                                                   336
+280                                                                                                                                                                                   337
+281                                                                                                                                                                                   338
+282                            Fig. 1. Subject results selected for distribution in qualitative studies using our plugin in a substantial capacity.                                   339
+283                                                                                                                                                                                   340
+284                                                                                                                                                                                   341
+285                                                                                                                                                                                   342
+
+      Submission ID: 244. 2023-05-19 01:15. Page 3 of 1–5.                                                                   , Vol. 1, No. 1, Article . Publication date: May 2022.
+      4 •    Anon. Submission Id: 244
+
+
+
+
+                                                  *                                            *                                            *
+343                                                                                                                                                                            400
+344                                                                                                                                                                            401
+345                                                                                                                                                                            402
+346                                                                                                                                                                            403
+347                                                                                                                                                                            404
+348                                                                                                                                                                            405
+349                                                                                                                                                                            406
+350                                                                                                                                                                            407
+351                                                                                                                                                                            408
+352                                                                                                                                                                            409
+353                                                                                                                                                                            410
+354                                                                                                                                                                            411
+355                                                                                                                                                                            412
+356                                                                                                                                                                            413
+357                                                                                                                                                                            414
+
+
+
+
+                                   *                                                                 *                                              *
+358                                                                                                                                                                            415
+359                                                                                                                                                                            416
+360                                                                                                                                                                            417
+361                                                                                                                                                                            418
+362                                                                                                                                                                            419
+363                                                                                                                                                                            420
+364                                                                                                                                                                            421
+365                                                                                                                                                                            422
+366                                                                                                                                                                            423
+367                                                                                                                                                                            424
+368                                                                                                                                                                            425
+369                                                                                                                                                                            426
+
+
+
+
+                                                           *                                          *                                                  *
+370                                                                                                                                                                            427
+371                                                                                                                                                                            428
+372                                                                                                                                                                            429
+373                                                                                                                                                                            430
+374                                                                                                                                                                            431
+375                                                                                                                                                                            432
+376                                                                                                                                                                            433
+377                                                                                                                                                                            434
+378                                                                                                                                                                            435
+379                                                                                                                                                                            436
+380                                                                                                                                                                            437
+381                                                                                                                                                                            438
+382                                                                                                                                                                            439
+383                                                                                                                                                                            440
+
+
+
+
+                                                           *                                          *                                                  *
+384                                                                                                                                                                            441
+385                                                                                                                                                                            442
+386                                                                                                                                                                            443
+387                                                                                                                                                                            444
+388                                                                                                                                                                            445
+389                                                                                                                                                                            446
+390                                                                                                                                                                            447
+391                                                                                                                                                                            448
+392                                                                                                                                                                            449
+393                                                                                                                                                                            450
+394                                                                                                                                                                            451
+395                                                                                                                                                                            452
+396                          Fig. 2. Comparison pose results distributed in the qualitative studies survey generated using fully manual FK tooling.                            453
+397                                                                                                                                                                            454
+398                                                                                                                                                                            455
+399                                                                                                                                                                            456
+
+      , Vol. 1, No. 1, Article . Publication date: May 2022.                                                            Submission ID: 244. 2023-05-19 01:15. Page 4 of 1–5.
+                                                                  Contact Edit: Artist Tools for Intuitive Modeling of Hand-Object Interactions - Supplemental Document • 5
+
+
+457                                                                                                                                                                                 514
+458                                                                                                                                                                                 515
+459                                                                                                                                                                                 516
+460                                                                                                                                                                                 517
+461                                                                                                                                                                                 518
+462                                                                                                                                                                                 519
+463                                                                                                                                                                                 520
+464                                                                                                                                                                                 521
+465                                                                                                                                                                                 522
+466                                                                                                                                                                                 523
+467                                                                                                                                                                                 524
+468                                                                                                                                                                                 525
+469                                                                                                                                                                                 526
+470                                                                                                                                                                                 527
+471                                                                                                                                                                                 528
+472                                                                                                                                                                                 529
+473                                                                                                                                                                                 530
+474                                                                                                                                                                                 531
+475                                                                                                                                                                                 532
+476                                                                                                                                                                                 533
+477                                                                                                                                                                                 534
+478                                                                                                                                                                                 535
+479                                                                                                                                                                                 536
+480                                                                                                                                                                                 537
+481                                                                                                                                                                                 538
+482                                                                                                                                                                                 539
+483                                                                                                                                                                                 540
+484                                                                                                                                                                                 541
+485                                                                                                                                                                                 542
+486                                                                                                                                                                                 543
+487                                                                                                                                                                                 544
+488                                                                                                                                                                                 545
+489                                                                                                                                                                                 546
+490                                                                                                                                                                                 547
+491                                                                                                                                                                                 548
+492                                                                                                                                                                                 549
+493                                                                                                                                                                                 550
+494                                                                                                                                                                                 551
+495                                                                                                                                                                                 552
+496                                                                                                                                                                                 553
+497                                                                                                                                                                                 554
+498                                                                                                                                                                                 555
+499                                                                                                                                                                                 556
+500                                                                                                                                                                                 557
+501                                                                                                                                                                                 558
+502                                                                                                                                                                                 559
+503                                                                                                                                                                                 560
+504                                                                                                                                                                                 561
+505                                                                                                                                                                                 562
+506                                                                                                                                                                                 563
+507                                                                                                                                                                                 564
+508                                                                                                                                                                                 565
+509                                                                                                                                                                                 566
+510                                                                                                                                                                                 567
+511                                                                                                                                                                                 568
+512                                                                                                                                                                                 569
+                             Fig. 3. Example qualitative assessment survey question, where the highlighted red box indicates subject selection.
+513                                                                                                                                                                                 570
+
+      Submission ID: 244. 2023-05-19 01:15. Page 5 of 1–5.                                                                 , Vol. 1, No. 1, Article . Publication date: May 2022.
+
