@@ -1,0 +1,16 @@
+# installed packages
+node_modules/
+# Python / Blender caches and autosave backups
+__pycache__/
+*.pyc
+*.blend1
+# secrets
+.env
+.env.*
+*.pem
+*.key
+# build output (re-exported from the viewer / Blender)
+character_baked.glb
+*_check.mp4
+# over GitHub's 100 MB file limit
+blender/trace.blend

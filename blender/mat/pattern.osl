@@ -1,0 +1,48 @@
+
+#define TAU 6.28318530718
+float h1(float x, float s) { return hashnoise(point(x, s, 1.7)); }
+// periodic smooth noise: integer-frequency waves only, so the tile wraps
+float pnoise2(float u, float v, int waves, int fmin, int fmax, float seed) {
+  float s = 0, n = 0;
+  for (int k = 0; k < waves; k++) {
+    float fu = floor(mix((float)fmin, (float)fmax + 0.999, h1(k, seed))) * (h1(k, seed + 1) < 0.5 ? -1 : 1);
+    float fv = floor(mix((float)fmin, (float)fmax + 0.999, h1(k, seed + 2)));
+    float a = 1.0 / (1.0 + 0.15 * (abs(fu) + fv));
+    s += a * sin(TAU * (fu * u + fv * v) + TAU * h1(k, seed + 3)); n += a;
+  }
+  return 0.5 + 0.5 * s / n;
+}
+shader pattern(int mode = 0, point P = P, output float Val = 0) {
+  float u = P[0], v = P[1];
+  if (mode == 0 || mode == 1) {               // carbon 2x2 twill, 12 tows per tile
+    float N = 12; float i = floor(u * N), j = floor(v * N);
+    int over = (int)mod(floor((i + j) / 2), 2);
+    float fu = u * N - i, fv = v * N - j;
+    float across = over ? fv : fu;          // across the tow
+    float along  = over ? fu : fv;
+    float prof = pow(sin(M_PI * across), 0.6);
+    float fil = 0.06 * sin(TAU * across * 9);  // filament ridges
+    if (mode == 0) Val = 0.15 + 0.7 * prof * (over ? 1.0 : 0.8) + fil * prof;
+    else Val = (over ? 0.28 : 0.42) + 0.12 * (1 - prof) + 0.05 * pnoise2(u, v, 24, 2, 9, 3);
+  } else if (mode == 2 || mode == 3) {        // hex perforation, 20 columns (rows set so the lattice wraps)
+    float C = 20, R = 23;                     // 23 rows ~ 20 * 2/sqrt(3)
+    float x = u * C, y = v * R;
+    float row = floor(y); float xo = x + (mod(row, 2) * 0.5);
+    float cx = floor(xo) + 0.5, cy = row + 0.5;
+    float dx = (xo - cx), dy = (y - cy) * 0.866 / 0.866;
+    // distance to the hole centre in hex-ish metric
+    float d = max(abs(dx) * 1.0 + abs(dy) * 0.5, abs(dy));
+    float hole = smoothstep(0.30, 0.34, d);   // 1 = web, 0 = hole
+    if (mode == 2) Val = hole;
+    else Val = hole * (0.6 + 0.4 * smoothstep(0.34, 0.5, d));   // web is crowned between the holes
+  } else if (mode == 4) {                     // hairline brushed metal (streaks along u) + sparse scratches
+    float s = pnoise2(0, v, 40, 30, 260, 7) * 0.6 + pnoise2(0, v, 20, 400, 900, 11) * 0.4;
+    float sc = 0;
+    for (int k = 0; k < 14; k++) { float a = TAU * h1(k, 21); float c = h1(k, 22), o = h1(k, 23);
+      float dd = abs(mod(cos(a) * v * 3 - sin(a) * u * 3 + o, 1.0) - 0.5); if (round(cos(a) * 3) == cos(a) * 3) {}
+      sc = max(sc, (1 - smoothstep(0.0, 0.0025, dd)) * step(c, 0.6) * pnoise2(u, v, 6, 1, 3, k)); }
+    Val = 0.22 + 0.16 * s + 0.25 * sc;
+  } else {                                    // satin micro-variation for glossy black (clearcoat roughness)
+    Val = 0.08 + 0.10 * pnoise2(u, v, 32, 1, 6, 31) + 0.05 * pnoise2(u, v, 32, 14, 40, 37);
+  }
+}

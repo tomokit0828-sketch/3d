@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rigged Anime Character</title>
+<meta name="claude:search" content="Three.js viewer for a rigged anime-style 3D character with an equip-screen interface: EQUIP, GALLERY and OVERVIEW tabs, a category rail and image cards for jackets, T-shirts, pants, sneakers, hair, accessories, skin and mech parts, an item card with rarity and an equip button, and the camera moving to the body part. Violet backdrop with a glowing floor ring. Poses including SF homage poses, mech deployment, bone editing and GLB export in a settings drawer.">
+<link rel="stylesheet" href="style.css">
+<script>
+// load monitor (2026-12-28, a phone froze on open): which files are still loading, which failed, how long the page was
+// unresponsive. Shown while loading; hidden once the viewer is ready, unless something failed (then a small badge stays).
+(() => {
+  const t0 = performance.now(), pend = new Map(), fail = [], errs = []; let busy = 0, longest = 0, el = null, done = false;
+  const sec = (ms) => (ms / 1000).toFixed(1) + ' s';
+  const draw = () => {
+    if (!el) { el = document.getElementById('bootlog'); if (!el) return; }
+    const now = performance.now(), L = [];
+    L.push((done ? 'ready after ' : 'loading… ') + sec((done || now) - t0) + '   unresponsive ' + sec(busy) + ' (longest ' + sec(longest) + ')');
+    for (const [u, t] of pend) L.push('… ' + u + '  ' + sec(now - t));
+    for (const f of fail.slice(-6)) L.push('✕ ' + f);
+    for (const e of errs.slice(-4)) L.push('! ' + e);
+    el.textContent = L.join('\n');
+    if (done) { if (fail.length || errs.length) { el.classList.add('mini'); } else el.style.display = 'none'; }
+  };
+  const short = (u) => { try { const x = new URL(u, location.href); return x.pathname.split('/').slice(-2).join('/'); } catch (e) { return String(u).slice(0, 60); } };
+  const f0 = window.fetch;
+  window.fetch = function (u, o) {
+    const k = short(u && u.url ? u.url : u); const t = performance.now(); pend.set(k, t); draw();
+    return f0.apply(this, arguments).then((r) => { pend.delete(k); if (!r.ok) fail.push(k + ' ' + r.status); draw(); return r; },
+      (e) => { pend.delete(k); fail.push(k + ' ' + (e && e.message || e)); draw(); throw e; });
+  };
+  addEventListener('error', (e) => { if (e.target && e.target !== window && (e.target.src || e.target.href)) fail.push(short(e.target.src || e.target.href)); else errs.push(String(e.message || e).slice(0, 120)); draw(); }, true);
+  addEventListener('unhandledrejection', (e) => { errs.push(String(e.reason && e.reason.message || e.reason).slice(0, 120)); draw(); });
+  try { new PerformanceObserver((l) => { for (const x of l.getEntries()) { busy += x.duration; longest = Math.max(longest, x.duration); } draw(); }).observe({ entryTypes: ['longtask'] }); } catch (e) {}
+  const tick = setInterval(() => { if (window.__ready === true && !done) { done = performance.now(); draw(); clearInterval(tick); } else draw(); }, 500);
+  document.addEventListener('DOMContentLoaded', () => { el = document.getElementById('bootlog'); el && el.addEventListener('click', () => el.classList.toggle('mini')); draw(); });
+})();
+</script>
+<style>
+#bootlog { position:fixed; left:8px; bottom:8px; z-index:9999; max-width:min(92vw,520px); max-height:40vh; overflow:auto; white-space:pre-wrap;
+  font:11px/1.35 ui-monospace,Menlo,monospace; color:#e8e4ff; background:rgba(12,8,30,.82); border:1px solid #4b3f8a; border-radius:8px; padding:7px 9px; pointer-events:auto; }
+#bootlog.mini { max-height:1.5em; overflow:hidden; opacity:.7; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/build/three.module.js",
+  "three/addons/": "./vendor/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="bootlog">loading…</div>
+<main id="view"></main>
+<div id="hud">
+  <div id="gunBusy" class="glass" hidden style="position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:20;padding:8px 16px;font-size:13px">Fitting the hands to the gun… (a few seconds)</div>
+  <div id="topL" class="glass">
+    <img id="avatar" src="assets/ui/avatar.webp" alt="">
+    <div class="who"><div class="nm">UNIT #0170</div><div class="rar">DEPLOY: <b id="hudDeploy">0%</b></div><div class="bar"><i id="hudBar"></i></div></div>
+  </div>
+  <div id="topR"><button id="advBtn" class="pill" aria-expanded="false"><span class="dot"></span>SETTINGS<span class="chev">⌄</span></button></div>
+  <section id="leftP">
+    <nav id="tabs"><button data-tab="equip" class="on">EQUIP</button><button data-tab="gallery">GALLERY</button><button data-tab="overview">OVERVIEW</button></nav>
+    <div id="tabEquip" class="tab">
+      <div class="catHead"><span id="catName">JACKETS</span><span id="catJp">Outerwear</span><span class="srch" aria-hidden="true">⌕</span></div>
+      <div class="eqBody"><div id="rail" role="tablist"></div><div id="grid" class="grid"></div></div>
+    </div>
+    <div id="tabGallery" class="tab" hidden>
+      <div class="catHead"><span>POSES</span><span>Poses & motion</span></div>
+      <div class="galScroll">
+  <section id="poseSec">
+    <h2>Poses</h2>
+    <div class="btns" id="presets"></div>
+    <div class="sub">GUN (used by the gun pose)</div>
+    <label class="row"><input type="checkbox" id="gunProp" checked> Show gun (gun poses)</label>
+    <label class="row">Shooting motions (kit) <select id="c26aSel"><option value="">Off</option></select></label>
+    <label class="row">Gun <select id="gunSel"><option value="carbine">Schrödinger (compact carbine)</option><option value="rifle">Rifle</option><option value="handgun">Handgun (charge)</option><option value="launcher">Launcher (heavy, one hand)</option></select></label>
+    <div class="row" hidden><button id="hbIdle">Hover</button><button id="hbCourse">Ride</button><button id="hbOff">Off</button><select id="hbTrick"><option value="cork1080">1. DOUBLE CORK 1080</option><option value="dbback">2. DOUBLE BACKFLIP</option><option value="barrel720">3. DOUBLE BARREL ROLL</option><option value="rodeo">4. BACKFLIP 360</option><option value="front">5. FRONTFLIP</option><option value="back">6. BACKFLIP</option><option value="barrel">7. BARREL ROLL</option><option value="spin720">8. 720 SPIN</option><option value="treflip">9. 360 FLIP</option><option value="impossible">10. IMPOSSIBLE</option><option value="kickflip">11. KICKFLIP</option><option value="heelflip">12. HEELFLIP</option><option value="spin360">13. 360 SPIN</option><option value="shove360">14. 360 SHOVE-IT</option><option value="ollie">15. OLLIE</option></select><button id="hbGo">Trick</button><label><input type="checkbox" id="hbFollow" checked> Camera follows</label></div>
+    <div class="row"><button id="gunFire">Fire</button> <label><input type="checkbox" id="gunAuto"> Full auto</label>
+      <label>Speed <select id="gunSlow"><option value="1">Real time</option><option value="0.1" selected>1/10</option><option value="0.02">1/50</option><option value="0.005">1/200</option></select></label>
+      <label><input type="checkbox" id="gunXray"> See-through body</label></div>
+    <div class="sub">SF homage poses (the aesthetics of angles: shoulders and hips tilted against each other, one line from head to standing foot, triangles between the limbs, a camera angle for each pose)</div>
+    <div class="btns" id="sfPresets"></div>
+    <label class="row"><input type="checkbox" id="sfView" checked> Move the camera to each pose's angle</label>
+    <label class="row"><input type="checkbox" id="walkPlay"> Play walk cycle</label>
+    <label class="row">Walk speed <input type="range" id="walkSpeed" min="0.6" max="1.8" step="0.05" value="1.25"> <output id="walkSpeedOut">1.25 m/s</output></label>
+    <div class="sub" id="walkInfo">Starts with an anticipation step and slows on the next step when stopping. Stride and cadence vary slightly every step.</div>
+    <div class="sub">Gestures (while standing)</div>
+    <div class="btns" id="gestBtns"></div>
+    <label class="row"><input type="checkbox" id="gestAuto" checked> Automatic gestures (every 20–45 s)</label>
+    <div class="sub">Acrobatics (the centre of mass follows a parabola; in the air the body turns about it)</div>
+    <div class="btns" id="acroBtns"></div>
+    <label class="row"><input type="checkbox" id="acroSlow"> Slow motion</label>
+    <label class="row"><input type="checkbox" id="acroLoop"> Loop</label>
+    <div class="sub">Showpieces (with the mech): Drop Deploy = a front flip from 6.5 m while the whole body deploys, braking with the back thrusters to land. Flip Shot = three shots straight down from the right arm cannon, upside down at the top of a backflip. Best viewed with no clothes or the T-shirt.</div>
+    <div class="btns" id="showBtns"></div>
+    <label class="row"><input type="checkbox" id="hairSim" checked> Hair motion (physics: inertia, gravity, collisions with head and shoulders)</label>
+    <label class="row"><input type="checkbox" id="breathe" checked> Standing balance (intermittent inverted-pendulum control: sway, breathing compensation, head stabilisation)</label>
+    <label class="row"><input type="checkbox" id="weightShift" checked> Weight shifts (swap the standing leg every 15–45 s)</label>
+    <label class="row"><input type="checkbox" id="smoothPose" checked> Smooth pose transitions (minimum jerk)</label>
+    <label class="row"><input type="checkbox" id="natural" checked> Natural joints (twist goes to twist bones; elbows and knees are hinges within human range)</label>
+    <label class="row"><input type="checkbox" id="rigPlus" checked> Extended rig (mid-joint and twist-ladder bones; same look at rest)</label>
+    <label class="row">Range of motion for hand posing <select id="romProfile"><option value="record">Record (contortionist)</option><option value="typical">Typical adult</option></select></label>
+    <div class="row"><button id="napePlug">Plug in nape cable</button> <span id="napeState">Nape port: open</span></div>
+  </section>
+      </div>
+    </div>
+    <div id="tabOverview" class="tab" hidden>
+      <div class="catHead"><span>EQUIPPED WITH</span><span>Equipped</span></div>
+      <div id="eqGrid" class="grid"></div>
+    </div>
+  </section>
+  <aside id="rightP">
+    <h1 id="itTitle">—</h1>
+    <div class="chipsRow">
+      <div><div class="lab" id="itLab1">RARITY</div><span id="itTier" class="chip">—</span></div>
+      <div><div class="lab" id="itLab2">CREATORS</div><span id="itSrc" class="chip src"><span class="ava"></span><b>—</b></span></div>
+    </div>
+    <p id="itDesc"></p>
+    <div id="itProps"></div>
+    <div id="itPrevWrap"><img id="itPrev" alt=""></div>
+    <div id="itOpts"></div>
+    <button id="itEquip">EQUIP THIS ITEM</button>
+  </aside>
+</div>
+<aside id="panel">
+  <header>
+    <h1>SETTINGS</h1><button id="advClose" aria-label="Close">✕</button>
+    <p class="sub" id="stats">Loading…</p>
+  </header>
+
+
+  <section>
+    <h2>Face</h2>
+    <label class="slider"><span>Jaw open</span><input type="range" id="jaw" min="0" max="25" step="0.5" value="0"><output id="jawOut">0°</output></label>
+    <label class="slider"><span>Expression</span><select id="exprSel"></select></label>
+    <label class="slider"><span>Strength</span><input type="range" id="exprW" min="0" max="1" step="0.01" value="0"><output id="exprOut">0</output></label>
+    <label class="row"><input type="checkbox" id="faceIdle" checked> Auto blink and gaze (17 blinks/min, saccades, eye–head coordination)</label>
+    <label class="row"><input type="checkbox" id="faceLink" checked> Link expressions and gaze to actions</label>
+    <label class="slider"><span>Gaze L/R</span><input type="range" id="gazeX" min="-1" max="1" step="0.01" value="0"><output id="gazeXOut">0°</output></label>
+    <label class="slider"><span>Gaze U/D</span><input type="range" id="gazeY" min="-1" max="1" step="0.01" value="0"><output id="gazeYOut">0°</output></label>
+    <details id="arkitBox"><summary>Blendshapes (all 52 ARKit shapes)</summary>
+      <div id="arkitSliders"></div><button id="arkitReset">Reset sliders</button>
+    </details>
+  </section>
+
+  <section>
+    <h2>Selected bone</h2>
+    <div id="selName" class="sel">—</div>
+    <div id="rotSliders">
+      <label class="slider"><span>X</span><input type="range" data-axis="0" min="-180" max="180" step="0.5" value="0"><input type="number" data-num="0" step="1" value="0"></label>
+      <label class="slider"><span>Y</span><input type="range" data-axis="1" min="-180" max="180" step="0.5" value="0"><input type="number" data-num="1" step="1" value="0"></label>
+      <label class="slider"><span>Z</span><input type="range" data-axis="2" min="-180" max="180" step="0.5" value="0"><input type="number" data-num="2" step="1" value="0"></label>
+    </div>
+    <p class="hint">X: tilt forward/back / Y: twist / Z: tilt sideways (character axes). You can also drag the gizmo.</p>
+    <div class="btns">
+      <button id="deselectBone" title="Esc or clicking empty space also deselects">Deselect</button>
+      <button id="resetBone">Reset this bone</button>
+      <button id="resetAll">Reset all</button>
+    </div>
+    <div class="btns">
+      <button id="gizmoSpace">Gizmo: Local</button>
+    </div>
+    <p class="hint" id="romInfo"></p>
+  </section>
+
+  <section>
+    <h2>Pose editor</h2>
+    <label class="slider"><span>Mode</span><select id="poseMode"><option value="rotate" selected>Rotate joints (gizmo, sliders)</option><option value="ik">Move by position (IK for hands, feet, hips)</option></select></label>
+    <p class="hint" id="ikHint" style="display:none">Pick a wrist, ankle or the hips with the joint markers to get a move gizmo. Elbows and knees bend by themselves. Moving the hips keeps the feet on the floor and bends the knees and hips (crouch, lunge).</p>
+    <label class="row"><input type="checkbox" id="pinFeet" checked> Pin the feet to the floor while editing</label>
+    <label class="row"><input type="checkbox" id="autoBalance" checked> After editing, bring the centre of mass back over the feet (so it does not fall)</label>
+    <label class="slider"><span>Forward bend</span><input type="range" id="poseBend" min="0" max="110" step="1" value="0"><output id="poseBendOut">0°</output></label>
+    <p class="hint" id="bendInfo">Split between lumbar spine and hips follows the lumbo-pelvic rhythm of Esola et al. 1996 (of 111°: lumbar 41.6°, hip 69.4°, lumbar leading early). Feet stay put; the pelvis shifts back to keep balance.</p>
+    <label class="row"><input type="checkbox" id="showCom"> Show centre of mass and base of support</label>
+    <p class="hint" id="comInfo"></p>
+    <div class="btns">
+      <button id="poseStand">Stand up (ground + balance)</button>
+      <button id="poseMirror">Mirror</button>
+    </div>
+    <div class="btns">
+      <button id="poseLtoR">Copy left to right</button>
+      <button id="poseRtoL">Copy right to left</button>
+    </div>
+    <label class="slider"><span>Name</span><input id="poseName" placeholder="e.g. Arms crossed"></label>
+    <div class="btns">
+      <button id="poseSave" class="primary">Save current pose</button>
+      <button id="poseExport">Export JSON</button>
+      <button id="poseImport">Import JSON</button>
+    </div>
+    <input type="file" id="poseFile" accept="application/json,.json" style="display:none">
+    <div id="poseList"></div>
+    <p class="hint" id="poseInfo">Saved poses stay in this browser and are exported in the GLB as Pose_User_<name> animations.</p>
+  </section>
+
+  <section>
+    <h2>Display</h2>
+    <label class="row"><input type="checkbox" id="mirrorFloor"> Mirror floor (reflective ground)</label>
+    <label class="row"><input type="checkbox" id="showJoints"> Joint markers</label>
+    <label class="row"><input type="checkbox" id="showSkel"> Skeleton lines</label>
+    <label class="row"><input type="checkbox" id="wire"> Wireframe</label>
+    <label class="row"><input type="checkbox" id="weightView"> Show weights of selected bone</label>
+  </section>
+
+  <section>
+    <h2>Hair editor</h2>
+    <label class="slider"><span>Preset</span><select id="hsPreset">
+      <option value="base" selected>Classic bob</option><option value="short">Short bob</option><option value="long">Long bob (shoulder length)</option>
+      <option value="flipout">Flip-out bob</option><option value="curlin">Curl-in bob</option><option value="heavy">Heavy fringe</option>
+      <option value="black">Black straight</option><option value="silver">Silver lavender</option>
+    </select></label>
+    <label class="slider"><span>Side/back length</span><input type="range" id="hsHem" min="-0.04" max="0.09" step="0.005" value="0.02"><output id="hsHemOut"></output></label>
+    <label class="slider"><span>Fringe length</span><input type="range" id="hsFringe" min="-0.025" max="0.035" step="0.0025" value="0"><output id="hsFringeOut"></output></label>
+    <label class="slider"><span>Ends: curl-in ↔ flip-out</span><input type="range" id="hsFlip" min="-1" max="1" step="0.05" value="0"><output id="hsFlipOut"></output></label>
+    <label class="slider"><span>Volume</span><input type="range" id="hsVol" min="-0.2" max="0.4" step="0.05" value="0"><output id="hsVolOut"></output></label>
+    <label class="slider"><span>Lock count</span><input type="range" id="hsSplit" min="1" max="4" step="1" value="2"><output id="hsSplitOut"></output></label>
+    <label class="slider"><span>Root colour</span><input type="color" id="hsRoot" value="#e3102a"></label>
+    <label class="slider"><span>Tip colour</span><input type="color" id="hsTip" value="#860c70"></label>
+    <p class="sub" id="hsInfo">Moving a slider rebuilds the hair mesh and bones (the physics uses the new length).</p>
+  </section>
+
+  <section>
+    <h2>Mech (full-body deploy)</h2>
+    <p class="sub">The whole body deploys in one flow: skin panels split open → face cover lifts → arm breakdown → back doors open and thrusters come out → arm cannon extends. Each stage is interlocked until the previous one is open far enough (panels 12% → face, 30% → arms, 60% → back, arms 85% → cannon). Pick parts to play the same deploy on those parts only. Clothes hide it, so use no clothes or the T-shirt. Not included in the GLB.</p>
+    <div class="btns"><button id="dpPlay" class="primary">Play full deploy (open → hold → stow)</button><button id="dpToggle">Deploy / stow</button></div>
+    <label class="row"><input type="checkbox" id="mechLoop"> Loop</label>
+    <label class="slider"><span>Deploy</span><input type="range" id="dpAmt" min="0" max="1" step="0.005" value="0"><output id="dpAmtOut">0%</output></label>
+    <div class="sub">Parts to deploy</div>
+    <div class="parts">
+      <label class="row"><input type="checkbox" id="dpPanels" checked> Body skin panels</label>
+      <label class="row"><input type="checkbox" id="dpFace" checked> Face</label>
+      <label class="row"><input type="checkbox" id="dpArm"> Arm breakdown (off by default; it overlaps the cannon)</label>
+      <label class="row"><input type="checkbox" id="dpLegs" checked> Leg shells (calf shells, thigh hub plates)</label>
+      <label class="row"><input type="checkbox" id="dpBack" checked> Back</label>
+      <label class="row"><input type="checkbox" id="dpVents" checked> Lumbar vents (covers, louvres, fan)</label>
+      <label class="row"><input type="checkbox" id="dpCannon" checked> Arm cannon</label>
+    </div>
+    <label class="slider"><span>Side</span><select id="dpSide"><option value="both" selected>Both (symmetric)</option><option value="right">Right</option><option value="left">Left</option></select></label>
+    <label class="row"><input type="checkbox" id="mechDark"> Dark mode (lights down so the glow stands out)</label>
+    <label class="row"><input type="checkbox" id="mechWear" checked> Metal wear (edge wear, roughness variation, oil stains, machining marks)</label>
+    <div class="btns"><button id="mechCheck">Run drive & interference check</button></div>
+    <label class="row"><input type="checkbox" id="mechFaults"> Colour problem parts (red = unsupported / orange = interference / purple = penetration / green = drive OK, red = drive NG)</label>
+    <div id="mechCheckOut" style="font-size:11px;line-height:1.5;white-space:pre-wrap;max-height:220px;overflow:auto;opacity:.9"></div>
+    <details><summary>Per-part controls</summary>
+    <div class="btns"><button id="mechPlay" class="primary">Play (open → hold → close)</button></div>
+    <label class="slider"><span>Opening</span><input type="range" id="mechAmt" min="0" max="1" step="0.01" value="0"><output id="mechAmtOut">0%</output></label>
+    <div class="sub">Arm breakdown (the skin breaks into small floating shards and the core and piston arms open, running from wrist to shoulder and back. Sleeves hide it, so take the jacket off.)</div>
+    <div class="btns"><button id="armPlay" class="primary">Play arm breakdown</button></div>
+    <label class="slider"><span>Target</span><select id="armSide"><option value="both" selected>Both arms (symmetric)</option><option value="right">Right arm</option><option value="left">Left arm</option></select></label>
+    <label class="slider"><span>Breakdown</span><input type="range" id="armAmt" min="0" max="1" step="0.01" value="0"><output id="armAmtOut">0%</output></label>
+    <div class="sub">Face cover (the front of the face is one cover hinged at the forehead. It lifts forward, then flips up to reveal the endoskeleton face built in underneath.)</div>
+    <div class="btns"><button id="fcPlay" class="primary">Open face cover</button></div>
+    <label class="slider" style="display:none"><span>Range</span><select id="fcSide"><option value="both" selected>Whole face (symmetric)</option><option value="right">Right half</option><option value="left">Left half</option></select></label>
+    <label class="slider"><span>Opening</span><input type="range" id="fcAmt" min="0" max="1" step="0.01" value="0"><output id="fcAmtOut">0%</output></label>
+    <div class="sub">Arm cannon (the forearm covers fold aside → the wrist folds up so its section becomes an end plate → a hydraulic ram shoots the barrel out of the port → two sleeves and the muzzle extend and glow blue. Uses the Target above.)</div>
+    <div class="btns"><button id="cannonPlay" class="primary">Cannon deploy / stow</button></div>
+    <label class="slider"><span>Deploy</span><input type="range" id="cannonAmt" min="0" max="1" step="0.01" value="0"><output id="cannonAmtOut">0%</output></label>
+    <div class="sub">Back deploy (the back skin splits at the spine and hydraulic arms open the two doors → the mounts slide out on rails → two thrusters drop out along guides, tilt back and glow blue)</div>
+    <div class="btns"><button id="backPlay" class="primary">Back deploy / stow</button></div>
+    <label class="slider"><span>Deploy</span><input type="range" id="backAmt" min="0" max="1" step="0.01" value="0"><output id="backAmtOut">0%</output></label>
+    </details>
+    <label class="row"><input type="checkbox" id="mechMetal" checked> Opened panels in metal (steel backs and edges)</label>
+    <label class="row">Mech detail <select id="mechDetail"><option value="0">Light (½ small parts, ⅓ pistons)</option><option value="1">Standard (¾, ⅔)</option><option value="2">Maximum (all)</option></select></label>
+    <label class="row">Quality <select id="quality"><option value="auto">Auto (lowers resolution when slow)</option><option value="0">High</option><option value="1">Medium</option><option value="2">Low (no AO)</option><option value="3">Lowest</option></select> <output id="qualityOut"></output></label>
+    <label class="slider"><span>Glow colour</span><input type="color" id="mechGlow" value="#29b8ff"></label>
+  </section>
+
+  <section>
+    <h2>Clothes & T-shirt</h2>
+    <label class="row">Shoes <select id="shoeSel"><option value="dunk">Dunk (default)</option><option value="kicks">CryptoKicks</option></select></label>
+    <label class="row"><input type="checkbox" id="nakedOn"> No clothes (bare body: remove clothes, shoes and accessories)</label>
+    <label class="row"><input type="checkbox" id="jacketOn" checked> Wear jacket</label>
+    <label class="row"><input type="checkbox" id="jacket2On"> Wear puffer jacket</label>
+    <label class="row"><input type="checkbox" id="pants2On"> Wear cargo pants</label>
+    <label class="row"><input type="checkbox" id="neckOn" checked> Necklace</label>
+    <label class="row"><input type="checkbox" id="watchOn" checked> Wristwatch (left) <select id="watchKind"><option value="analog">Analog</option><option value="digital">Digital</option></select></label>
+    <label class="row"><input type="checkbox" id="armCannonOn"> Arm cannon (left forearm) <button id="armCannonGo" type="button">Deploy / Stow</button></label>
+    <label class="row"><input type="checkbox" id="teeOn"> Show T-shirt (when the jacket is off)</label>
+    <label class="row"><input type="checkbox" id="vestOn"> Vest (rebuilt from the texture pattern)</label>
+    <label class="row"><input type="checkbox" id="maskOn"> Safety mask (restored from leftover vertex data)</label>
+    <label class="row"><input type="checkbox" id="chainOn"> Gold chain</label>
+    <label class="slider"><span>Hairstyle</span><select id="hairStyle"><option value="bob" selected>Red–magenta bob</option><option value="shapeup">Shape Up (bundled short hair)</option></select></label>
+    <label class="row"><input type="checkbox" id="napeOn"> Nape data ports (AR-7 frame)</label>
+    <label class="row"><input type="checkbox" id="camoOn"> Optical camouflage</label>
+    <label class="row"><input type="checkbox" id="xrayOn"> See-through skin (show frame)</label>
+    <label class="row"><input type="checkbox" id="endoOn"> Endoskeleton only (hide skin, clothes and hair)</label>
+    <label class="slider"><span>Exploded view</span><input type="range" id="endoExplode" min="0" max="100" step="1" value="0"><output id="endoExplodeOut">0%</output></label>
+        <label class="row"><input type="checkbox" id="sheathOn" checked> Mesh muscle layer</label>
+    <details class="row"><summary>AR-7 "LUMEN" frame spec (original)</summary><div id="frameSpec" style="font-size:11px;line-height:1.45"></div></details>
+    <label class="slider"><span>Skin</span><select id="skinSel"><option value="human" selected>Human</option><option value="robot">Robot (bundled texture)</option></select></label>
+    <label class="slider"><span>T-shirt colour</span><input type="color" id="teeColor" value="#161616"></label>
+    <label class="slider"><span>Print</span><select id="teePrint">
+      <option value="none" selected>None</option><option value="void">VOID logo</option><option value="ring">Circle emblem</option><option value="ref">Reference sheet chest print</option><option value="hawaiian">Hawaiian (bundled texture, all-over)</option><option value="file">Image file…</option>
+    </select></label>
+    <input type="file" id="teeFile" accept="image/*" style="display:none">
+    <label class="slider"><span>Print size</span><input type="range" id="teeScale" min="0.3" max="1" step="0.01" value="0.8"><output id="teeScaleOut">0.80</output></label>
+  </section>
+
+  <section>
+    <h2>Compare with reference (pixel match)</h2>
+    <label class="row"><input type="checkbox" id="bakeOn" checked> Project reference colours (face, hair)</label>
+    <label class="row"><input type="checkbox" id="jacketProj" checked> Jacket as in the reference too (keeps the chest print)</label>
+    <div class="row">
+      <button id="mvFront">Front</button><button id="mvRight">Right side</button><button id="mvLeft">Left side</button><button id="mvBack">Back</button><button id="mvOff">Normal</button>
+    </div>
+    <label class="row">Reference overlay <input type="range" id="ovAlpha" min="0" max="1" step="0.05" value="0"></label>
+  </section>
+
+  <section>
+    <h2>Export</h2>
+    <label class="row"><input type="checkbox" id="expAnims" checked> Include poses and walk as animations</label>
+    <label class="row"><input type="checkbox" id="expBake" checked> Bake reference colours into textures</label>
+    <button id="export" class="primary">Export GLB</button>
+  </section>
+
+  <section class="grow">
+    <h2>Bones</h2>
+    <input id="filter" placeholder="Filter (e.g. Hand, Hair)">
+    <div id="tree"></div>
+  </section>
+  <p class="sub credit">Sneakers: <a href="https://sketchfab.com/3d-models/rtfkt-creator-one-9b8d69cfcd1b4addb770a4768bef6a6d" target="_blank" rel="noopener">RTFKT CREATOR ONE</a>(RTFKT Studios, <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>), placed and recoloured</p>
+</aside>
+<script type="module" src="src/main.js"></script>
+<script type="module" src="src/equipUI.js"></script>
+</body>
+</html>
