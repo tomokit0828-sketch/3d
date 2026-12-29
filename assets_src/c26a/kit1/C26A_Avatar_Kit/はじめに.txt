@@ -1,0 +1,47 @@
+C-26A 射撃アバター一式
+======================
+架空のアニメ用プロップです。内部機構も映像用の架空のものです。
+
+■ そのまま使う場合（Web / Blender / Unreal など glTF 対応環境）
+C26A_Avatar_Shooting.glb
+  人型アバター・銃・動作が 1 ファイルに入っています。
+  Aim_Idle   : 構え。2 秒でループ
+  Fire_Burst : 3 連射。約 0.83 秒。終わったら Aim_Idle に戻す
+  Walk_Fire / Kneel_Fire / Hip_Fire / OneHand_Fire / Roll_Fire /
+  SideRoll_Fire / Dive_Fire : 各種の射撃。移動は骨 Root に入っています
+  （この 7 種類は Unity 用フォルダには入っていません）
+  Reload     : 弾倉交換。約 2.77 秒。終わったら Aim_Idle に戻す
+  身長は約 1.74m、正面は glTF の +Z、上は +Y。銃は RightHand の子です。
+
+■ Unity で自分のアバターに撃たせる場合
+1. Unity_C26A フォルダごと Assets に入れる
+2. 自分のアバターの Rig を Humanoid にして、シーンに置く
+3. アバターを選び、メニュー Tools > C-26A > 選択中のアバターに装備
+4. 再生すると構えて、2 秒ごとに撃ちます。左クリックでも撃てます
+   R キーでリロード。3 連射を 4 回撃った後も自動でリロードします
+   （キー操作は旧 Input Manager が有効な場合のみ）
+   見本で試すだけなら Tools > C-26A > 見本アバターをシーンに置く
+
+  スクリプトから撃つ : GetComponent<C26AShooter>().Fire();
+  リロードする       : GetComponent<C26AShooter>().Reload();
+  自動リロードの間隔 : Bursts Per Magazine（0 で無効）
+  自動射撃を止める   : Auto Fire Interval を 0
+  銃の大きさを変える : Weapon Scale（1 = 腕の長さから自動）
+  銃口の位置         : C26AShooter.Muzzle
+
+  立ち止まって撃つ動作です。装備中は全身をこの動作が動かすため、
+  歩行などの Animator Controller とは同時に再生されません。
+  VRChat は独自スクリプトが動かないため、この方法は使えません。
+
+■ 他の環境で自分のアバターに持たせる場合
+C26A_Weapon.glb（銃だけ。Fire_Burst 0.33 秒、Reload 2.77 秒、全長約 55cm、銃口は +X、上は +Y）
+  Socket_RightHand / Socket_LeftHand : 握る位置
+  （Socket_LeftHand は Reload 中に動き、左手の位置を示します）
+  Magazine : 弾倉   Magazine_Cover : 左側面の開閉カバー
+  Socket_Muzzle : 銃口   Socket_Eject : 排莢口   Socket_Stock : 肩当て
+  動作は Unity_C26A/C26A_Avatar_Motions.fbx を各環境でリターゲットしてください。
+  骨の名前は Unity Humanoid / VRM と同じ並びです（Hips, LeftUpperArm など 52 本）。
+
+■ 前の版から差し替える場合
+Unity_C26A フォルダを丸ごと入れ替え、もう一度「選択中のアバターに装備」を
+実行してください。リロード用のクリップが設定されます。
